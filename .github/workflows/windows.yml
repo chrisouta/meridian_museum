@@ -1,0 +1,46 @@
+# Builds the museum as one Windows program, tries it out on Windows, and releases it when a version tag such as v1.0.0 is pushed.
+# A push to the branch windows-test does the same without a release.
+name: Windows program
+on:
+  push:
+    tags: ['v*.*.*']
+    branches: [windows-test]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq binutils-mingw-w64-x86-64
+      - run: |
+          case "$GITHUB_REF" in refs/tags/v*) V=${GITHUB_REF_NAME#v} ;; *) V=0.0.0-test ;; esac
+          bash desktop/build.sh "$V"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: program, path: desktop/out/, retention-days: 3, compression-level: 0, if-no-files-found: error }
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - run: git config --global core.autocrlf false # or the files compared below would get other line endings
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: program, path: desktop/out }
+      - name: Try it out
+        shell: bash
+        run: node desktop/test.mjs desktop/out/The-Meridian.exe window.jpg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: window, path: window.jpg, retention-days: 3, if-no-files-found: warn }
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          cd desktop && (cd out && sha256sum -c The-Meridian.exe.sha256)
+          { cat RELEASE.md; echo; echo "SHA-256 of \`The-Meridian.exe\`: \`$(cut -d' ' -f1 out/The-Meridian.exe.sha256)\`"; } > out/notes.md
+          gh release create "$GITHUB_REF_NAME" out/The-Meridian.exe --verify-tag --title "The Meridian ${GITHUB_REF_NAME#v} for Windows" --notes-file out/notes.md

@@ -1,5 +1,5 @@
 // Printed matter in the rooms: which cards, signs and banners are wanted from where the visitor stands. They are drawn on demand (cards.js), on a helper thread where the browser allows it, and dropped when far away.
-import * as T from '../vendor/three.js'; import { gfx } from './data.js'; import { Cards, size, byline, wrap } from './cards.js'; export { size, byline, wrap };
+import * as T from '../vendor/three.js'; import { gfx } from './data.js'; import { Cards, size, byline, bits, wrap } from './cards.js'; export { size, byline, bits, wrap };
 export class Labels {
   constructor(world, content, lang) { this.w = world; this.c = content; this.lang = lang; this.live = new Map(); this.busy = 0; this.asked = new Map(); this.n = 0; this.blank = this.placeholder(); this.cloth = new T.DataTexture(new Uint8Array([31, 53, 196, 255]), 1, 1); this.cloth.colorSpace = T.SRGBColorSpace; this.cloth.needsUpdate = true; this.hire(); }
   // what a card looks like from too far away to read: paper with faint lines

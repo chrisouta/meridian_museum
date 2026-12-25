@@ -91,6 +91,9 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
 #ifdef PACKED
   rough *= nx.b;
 #endif
+#ifdef MRB
+  { float mb = smoothstep(.47, .53, nx.b); rough = clamp(mix(2. * nx.b, 2. * (1. - nx.b), mb), .08, 1.) * uM.x; metal = mb; }
+#endif
 #endif
 #ifdef VCOL
   alb = pow(vCol, vec3(2.2));

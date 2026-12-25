@@ -1,0 +1,5 @@
+// Helper thread: prints cards, signs and banners, so that walking up to a work never has to wait for its label
+import { Cards } from './cards.js';
+const FACES = { Marcellus: 'marcellus', 'Noto Sans JP': 'sans-jp', 'Noto Sans SC': 'sans-sc', 'Noto Serif JP': 'serif-jp', 'Noto Serif SC': 'serif-sc' }, at = p => new URL(p, import.meta.url).href; let cards;
+const begin = async small => { if (!self.fonts) throw new Error('no fonts on a helper thread'); const [content, man] = await Promise.all([...['content', 'manifest'].map(async f => (await fetch(at(`../data/${f}.json`))).json()), ...Object.entries(FACES).map(async ([name, f]) => self.fonts.add(await new FontFace(name, `url("${at(`../fonts/${f}.woff2`)}")`).load()))]); return new Cards(content, man, small); };
+onmessage = async ({ data: { small, id, k, bb, lang } }) => { if (!id) { cards = begin(small); cards.catch(e => postMessage({ dead: e.message })); return; } try { const cv = await (await cards).draw(k, bb, lang), out = cv?.transferToImageBitmap(); postMessage({ id, out }, out ? [out] : []); } catch (e) { postMessage({ id, err: e.message }); } };

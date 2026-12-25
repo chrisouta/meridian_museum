@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Meridian museum</title>
+<meta name="claude:search" content="A walkable 3D museum of the world in the browser: 300 real works of art, natural history, photography and space flight from more than 120 collections, with descriptions in English, Japanese and Chinese. Eighteen rooms: Egypt, the ancient world, Korea and the Himalayas, China, Japan, European painting, a cast court with the whole Bayeux Tapestry, photography with a small cinema, modern art, life and cosmos. Floor plan, four guided tours, close-up details and an evening mode.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Walk through a museum of 300 real works in eighteen rooms, explained in English, Japanese and Chinese.">
+<link rel="stylesheet" href="css/museum.css">
+</head>
+<body class="starting">
+<canvas id="view" tabindex="0" aria-label="Museum"></canvas>
+
+<div id="veil" aria-hidden="true"></div>
+<div id="aim" aria-hidden="true" hidden></div>
+<div id="stick" aria-hidden="true" hidden><i></i></div>
+<div id="tip" hidden></div>
+
+<header id="bar" hidden>
+  <button id="room" class="room"><span id="roomname"></span><small id="roomsub"></small></button>
+  <nav id="tools"></nav>
+</header>
+
+<div id="near" hidden><button id="nearbtn"><i id="nearimg"></i><span><b id="neartitle"></b><small id="nearsub"></small></span><em id="neargo"></em></button></div>
+<div id="hint" role="status" hidden></div>
+<div id="tourbar" hidden></div>
+<aside id="panel" hidden aria-live="polite"></aside>
+
+<dialog id="map" class="sheet"></dialog>
+<dialog id="list" class="sheet wide"></dialog>
+<dialog id="more" class="sheet narrow"></dialog>
+<dialog id="credits" class="sheet wide"></dialog>
+
+<main id="start">
+  <div class="plate">
+    <div class="langs" id="startlang" role="group" aria-label="Language / 言語 / 语言"></div>
+    <h1>The Meridian</h1>
+    <p class="cjk"><span lang="ja">子午線博物館</span><span lang="zh-Hans">子午线博物馆</span></p>
+    <p id="tag"></p>
+    <button id="enter" class="primary" disabled></button>
+    <div class="load"><div id="loadbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="loadtext" role="status"></span></div>
+    <p id="how" class="how"></p>
+  </div>
+</main>
+<noscript><p style="padding:24px">This museum needs JavaScript and WebGL 2.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

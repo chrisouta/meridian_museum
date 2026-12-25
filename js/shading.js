@@ -1,0 +1,151 @@
+// One shader family for everything in the museum: baked light (lightmap or per vertex) with a dominant direction,
+// probe / mirror reflections, real-time sun with a static shadow map outdoors.
+import * as T from '../vendor/three.js'; import { WHITE, FLAT, LIT, UP, BLACK } from './data.js';
+const blackCube = (() => { const c = new T.CubeTexture(); return c; })();
+export const G = { // shared uniforms
+  uK: { value: new T.Vector2(1, 1) }, uExp: { value: 1 }, uOut: { value: 1 }, uTime: { value: 0 }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunE: { value: new T.Vector3(44, 39.5, 32) }, uShadow: { value: BLACK }, uShadowM: { value: new T.Matrix4() }, uShadowPx: { value: 1 / 4096 }, uMirror: { value: BLACK }, uMirrorM: { value: new T.Matrix4() }, uMirrorOn: { value: 0 }, uClipY: { value: -1e4 }, uEnvOn: { value: 1 }, uEye: { value: new T.Vector3() }, uNight: { value: 0 }, uSkyTex: { value: BLACK }, uSkyRot: { value: 0 }, uRes: { value: new T.Vector2(1, 1) }, uWB: { value: new T.Vector3(.8, 1, 1.32) } };
+const VERT = /* glsl */`
+precision highp float; precision highp int;
+in vec4 position; in vec4 normal; in vec2 uv;
+#ifdef LM
+in vec2 luv; out vec2 vL;
+#else
+in vec4 la; in vec4 lb; out vec4 vA; out vec4 vB; out float vZ;
+#endif
+#ifdef VCOL
+in vec4 color; out vec3 vCol;
+#endif
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec3 uQo, uQs; uniform vec4 uUV; uniform float uNs; uniform mat3 uRot;
+out vec3 vW; out vec3 vN; out vec2 vU; out float vC; out vec3 vO;
+void main() { vO = position.xyz * uQs + uQo; vec4 w = modelMatrix * vec4(position.xyz, 1.); vW = w.xyz; vN = uRot * (normal.xyz * uNs); vU = uv * uUV.zw + uUV.xy; vC = position.w;
+#ifdef LM
+  vL = luv;
+#else
+  vA = la; vB = lb; vZ = normal.w;
+#endif
+#ifdef VCOL
+  vCol = color.rgb;
+#endif
+  gl_Position = projectionMatrix * viewMatrix * w; }`;
+export const OUT = /* glsl */`
+uniform float uExp, uOut, uG;
+vec3 neutral(vec3 c) { float x = min(c.r, min(c.g, c.b)); float o = x < .08 ? x - 6.25 * x * x : .04; c -= o; float p = max(c.r, max(c.g, c.b)); const float s = .56; if (p < s) return c; const float d = 1. - s; float n = 1. - d * d / (p + d - s); c *= n / p; float g = 1. - 1. / (.12 * (p - n) + 1.); return mix(c, vec3(n), g); }
+vec3 oetf(vec3 c) { return mix(1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, c * 12.92, step(c, vec3(.0031308))); }
+vec4 finish(vec3 c, float a) { if (uOut < .5) { if (!(c.r + c.g + c.b < 1e4)) c = vec3(0.); return vec4(min(c, vec3(90.)), a); } c = oetf(clamp(neutral(c * uG * uExp), 0., 1.)); float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); return vec4(c + (n - .5) / 255., a); }`;
+export const SKY = /* glsl */`
+uniform sampler2D uSkyTex; uniform float uSkyRot, uNight; 
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+vec3 skyCol(vec3 d) { vec2 uv = vec2(fract(atan(d.z, d.x) / 6.2831853 + .5 + uSkyRot), acos(clamp(d.y, -1., 1.)) / 3.14159265); vec3 t = textureLod(uSkyTex, uv, 0.).rgb; vec3 day = t * t * 9.; day = mix(vec3(dot(day, vec3(.2126, .7152, .0722))), day, .86) * 1.35; float e = max(d.y, 0.); vec3 night = mix(vec3(.050, .045, .060), vec3(.0035, .0055, .014), pow(e, .42)); night += vec3(.09, .045, .02) * exp(-e * 9.); 
+  vec3 q = d * 160.; vec3 c = floor(q); float r = h21(c.xy + c.z * 17.3); vec3 f = fract(q) - .5; float s = step(.9955, r) * smoothstep(.32, .0, length(f)) * smoothstep(.03, .3, d.y); night += vec3(.8, .88, 1.) * s * (.12 + .5 * fract(r * 971.)); return mix(day, night, uNight); }`;
+const FRAG = /* glsl */`
+precision highp float; precision highp int; precision highp sampler2D;
+in vec3 vW; in vec3 vN; in vec2 vU; in float vC; in vec3 vO; out vec4 o;
+#ifdef LM
+in vec2 vL; uniform sampler2D uLd, uLe, uLn;
+#else
+in vec4 vA; in vec4 vB; in float vZ;
+#endif
+#ifdef VCOL
+in vec3 vCol;
+#endif
+uniform sampler2D uMap, uNrm, uMirror, uShadow; uniform samplerCube uEnv; uniform mat4 uMirrorM, uShadowM; uniform vec2 uK, uR; uniform vec3 uTint, uEye, uSun, uSunE, uBoxA, uBoxB, uBoxC; uniform vec4 uM; /* rough, metal, normal scale, reflectivity */
+uniform vec2 uRes; uniform vec4 uRect; uniform vec3 uWB; uniform float uTime, uMirrorOn, uClipY, uEnvOn, uEnvE, uEnvMip, uShadowPx, uGrey, uGlow;
+${OUT}
+#ifdef WATER
+${SKY}
+#endif
+const float PI = 3.14159265;
+float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
+float hash(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+float fbm(vec3 p) { return noise(p) * .5 + noise(p * 2.03 + 3.1) * .27 + noise(p * 4.1 + 7.7) * .15 + noise(p * 8.3) * .08; }
+vec3 bend(vec3 N, vec2 n) { vec3 q0 = dFdx(vW), q1 = dFdy(vW); vec2 s0 = dFdx(vU), s1 = dFdy(vU); vec3 a = cross(q1, N), b = cross(N, q0); vec3 t = a * s0.x + b * s1.x, u = a * s0.y + b * s1.y; float m = max(dot(t, t), dot(u, u)); float k = m == 0. ? 0. : inversesqrt(m); return normalize(t * (n.x * k) + u * (n.y * k) + N); }
+#ifdef OUTDOOR
+float shadow(vec3 p, vec3 N) { vec4 s = uShadowM * vec4(p + N * .05, 1.); vec3 q = s.xyz * .5 + .5; if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) return 1.; float r = 0.; float a = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))) * 6.283; mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a)); for (int i = 0; i < 8; i++) { float t = (float(i) + .5) / 8.; float w = float(i) * 2.399963; vec2 d = R * vec2(cos(w), sin(w)) * sqrt(t) * 1.9 * uShadowPx; r += step(q.z - .00045, textureLod(uShadow, q.xy + d, 0.).r); } return r / 8.; }
+#endif
+vec3 envAt(vec3 R, float rough) { vec3 d = R;
+#ifdef BOXED
+  vec3 a = (uBoxB - vW) / R, b = (uBoxA - vW) / R; vec3 m = max(a, b); float t = max(min(min(m.x, m.y), m.z), .01); d = vW + R * t - uBoxC;
+#endif
+  return textureLod(uEnv, vec3(d.x, d.y, d.z), sqrt(rough) * uEnvMip).rgb; }
+vec2 brdf(float r, float nv) { const vec4 c0 = vec4(-1., -.0275, -.572, .022), c1 = vec4(1., .0425, 1.04, -.04); vec4 q = r * c0 + c1; float a = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y; return vec2(-1.04, 1.04) * a + q.zw; }
+void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2. - 1.; if (uOut > .5 && (s.x < uRect.x || s.y < uRect.y || s.x > uRect.z || s.y > uRect.w)) discard; } vec3 V = normalize(uEye - vW); vec3 Ng = normalize(vN); if (!gl_FrontFacing) Ng = -Ng; vec3 N = Ng;
+#ifdef EMIT
+  vec3 e0 = uTint; float edge = 1.; o = finish(e0 * mix(.82, 1., abs(dot(N, V))), 1.); return;
+#endif
+#ifdef FILM
+  { vec3 t = texture(uMap, vU).rgb; o = finish(t * uTint, 1.); return; }
+#endif
+#ifdef LM
+  vec3 d3 = texture(uLd, vL).rgb, e3 = texture(uLe, vL).rgb, dv = texture(uLn, vL).rgb * 2. - 1.;
+#else
+  vec3 d3 = vA.rgb, e3 = vB.rgb, dv = vec3(vA.a * 2. - 1., vB.a * 2. - 1., vZ);
+#endif
+  vec3 E = d3 * d3 * uR.x * uK.x + e3 * e3 * uR.y * uK.y * uWB; float k = clamp(length(dv), 0., 1.); vec3 Ld = k > .02 ? dv / max(length(dv), 1e-4) : N;
+  float rough = uM.x, metal = uM.y; vec3 alb = uTint; float cavity = 0.;
+#ifdef TEX
+  vec3 tx = texture(uMap, vU).rgb; tx = mix(tx, vec3(lum(tx)), uGrey); alb *= tx;
+#endif
+#ifdef NRM
+  vec3 nx = texture(uNrm, vU).rgb; vec2 nn = (nx.rg * 2. - 1.) * uM.z; N = bend(N, vec2(nn.x, -nn.y));
+#ifdef PACKED
+  rough *= nx.b;
+#endif
+#endif
+#ifdef VCOL
+  alb = pow(vCol, vec3(2.2));
+#endif
+#ifdef STONE
+  { cavity = vC * 2. - 1.; float n = fbm(vO * STONE), n2 = noise(vO * STONE * 7.); 
+#if KIND == 0
+    float v = 1. - smoothstep(.0, .09, abs(fbm(vO * STONE * .8 + n * 1.6) - .5)); alb *= .93 + .10 * n; alb = mix(alb, alb * vec3(.74, .74, .76), v * .30); alb *= mix(vec3(1.), vec3(.70, .58, .44), clamp(cavity * .75 + .06, 0., .8)); rough = mix(rough, .75, clamp(cavity, 0., 1.)) + (n2 - .5) * .1;
+#elif KIND == 1
+    vec3 pat = PATINA; float g = clamp(cavity * .9 + (n - .5) * 1.1 + max(N.y, 0.) * .12, 0., 1.); alb = mix(alb * (.75 + .5 * n), pat, g * .62); metal = mix(metal, .15, g * .6); rough = mix(rough - .06 * clamp(-cavity, 0., 1.), .72, g * .75);
+#else
+    alb *= .74 + .5 * n; alb *= mix(.92, 1.08, n2); alb *= mix(1.12, .62, clamp(cavity * .5 + .5, 0., 1.)); rough += (n2 - .5) * .15;
+#endif
+    N = normalize(N + (vec3(noise(vO * STONE * 31.), noise(vO * STONE * 31. + 9.), noise(vO * STONE * 31. + 17.)) - .5) * uM.z); }
+#endif
+  rough = clamp(rough, .07, 1.);
+#ifdef RAKE
+  { vec2 p = vW.xz; vec3 R[4] = vec3[4](vec3(-9.1, -40.1, 1.75), vec3(-6.2, -44.4, .95), vec3(-10.4, -23.3, 1.5), vec3(-7.4, -27.2, 1.35)); float d = 1e3; vec2 g = vec2(1., 0.); float w = 1.; for (int i = 0; i < 4; i++) { vec2 v = p - R[i].xy; float q = length(v) - R[i].z; if (q < d) { d = q; g = normalize(v); } } float ph; if (d < .62) ph = d; else { ph = p.x; g = vec2(1., 0.); } if (d < 0.) w = 0.; float f = 1. - smoothstep(.01, .05, fwidth(ph)); float s = ph * 6.2831853 / .115; N = normalize(N + vec3(g.x, 0., g.y) * cos(s) * .75 * w * f); alb *= 1. - .22 * w * f * (.5 - .5 * sin(s)); }
+#endif
+#ifdef WATER
+  { vec2 q = vW.xz * 1.7; float t = uTime * .55; vec2 w = vec2(noise(vec3(q * 1.3, t)) - .5, noise(vec3(q * 1.3 + 9., t)) - .5) * .06 + vec2(noise(vec3(q * 4.1, t * 1.7)) - .5, noise(vec3(q * 4.1 + 5., t * 1.7)) - .5) * .035; N = normalize(vec3(w.x, 1., w.y)); alb = vec3(.012, .022, .020); rough = .07; }
+#endif
+  float nv = clamp(dot(N, V), 1e-3, 1.); vec3 F0 = mix(vec3(.04), alb, metal); vec3 dif = alb * (1. - metal);
+  float rel = mix(1., clamp(dot(N, Ld) * .5 + .5, 0., 1.) / max(dot(Ng, Ld) * .5 + .5, .3), k); rel = mix(rel, clamp(dot(N, Ld), 0., 1.) / max(dot(Ng, Ld), .35), k * .6); vec3 Ei = E * clamp(rel, 0., 1.9); vec3 Es = vec3(0.);
+#ifdef OUTDOOR
+  { float c = dot(N, uSun); if (c > 0. && uK.x > .001 && dot(Ng, uSun) > 0.) { float s = shadow(vW, Ng); Es = uSunE * (c * s * uK.x); vec3 H = normalize(V + uSun); float a = max(rough * rough, .01), nh = max(dot(N, H), 0.), q = nh * nh * (a * a - 1.) + 1.; vec3 F = F0 + (1. - F0) * pow(1. - max(dot(H, V), 0.), 5.); dif += min(a * a / (PI * q * q) * .25 / max(c * nv, .12) , 60.) * F * PI * step(.001, s); } }
+#endif
+  vec3 c = dif * (Ei + Es) / PI;
+  { vec3 H = normalize(V + Ld); float a = max(rough * rough, .03), nh = max(dot(N, H), 0.), nl = max(dot(N, Ld), 0.), q = nh * nh * (a * a - 1.) + 1.; vec3 F = F0 + (1. - F0) * pow(1. - max(dot(H, V), 0.), 5.); c += E * k * k * nl / max(dot(Ng, Ld), .4) * min(a * a / (PI * q * q) * .25 / max(nl * nv, .1), 30.) * F; }
+#ifdef VELVET
+  c += alb * E * .55 * pow(1. - nv, 3.);
+#endif
+  if (uEnvOn > .5) { vec3 R = reflect(-V, N); vec2 ab = brdf(rough, nv); vec3 F = F0 * ab.x + ab.y; float oc = clamp(pow((lum(E) + .02) / uEnvE, .75), .0, 1.35); oc *= mix(1., clamp(1. - cavity * .7, .3, 1.), .8);
+#ifdef WATER
+    vec3 L = R.y > 0. ? skyCol(normalize(vec3(R.x, max(R.y, .02), R.z))) : vec3(0.); vec3 L2 = envAt(R, .05); L = mix(L2, L, smoothstep(.05, .4, R.y)); F = vec3(.02 + .98 * pow(1. - nv, 5.)); oc = 1.;
+#else
+    vec3 L = envAt(R, rough);
+#endif
+#ifdef MIRROR
+    if (uMirrorOn > .5 && Ng.y > .9 && abs(vW.y) < .03) { vec4 m = uMirrorM * vec4(vW, 1.); vec2 u = m.xy / m.w + (N.xz - Ng.xz) * .10; float f = smoothstep(.0, .04, min(min(u.x, u.y), min(1. - u.x, 1. - u.y))); vec4 M = textureLod(uMirror, clamp(u, .002, .998), clamp(sqrt(rough) * 6.2 - .6, 0., 6.)); L = mix(L, M.rgb, f * step(.0, m.w)); oc = mix(oc, 1., .75 * f); F *= mix(.42, 1.25, uM.w); }
+#endif
+#ifdef PRINT
+    F *= .08; // matt paper: a sheen would grey the ink
+#endif
+    c += L * F * oc; }
+#ifdef GLASS
+  { float f = .04 + .96 * pow(1. - nv, 5.); vec3 L = uEnvOn > .5 ? envAt(reflect(-V, N), .06) : vec3(0.); o = finish(L * f * .8, 1.); float al = clamp(f * .7 + .015, 0., .75); o = vec4(o.rgb * step(.0, 1.), al); if (uOut < .5) o = vec4(L * f, al); return; }
+#endif
+  c += alb * uGlow;
+#ifdef DEBUG
+  if (DEBUG == 1) c = E * .5; if (DEBUG == 2) c = alb * 1.2; if (DEBUG == 3) c = N * .5 + .5; if (DEBUG == 4) c = Ld * .5 + .5; o = vec4(c, 1.); return;
+#endif
+  o = finish(c, 1.); }`;
+const U0 = () => ({ uMap: { value: WHITE }, uNrm: { value: FLAT }, uTint: { value: new T.Vector3(1, 1, 1) }, uM: { value: new T.Vector4(.8, 0, 1, 0) }, uGrey: { value: 0 }, uGlow: { value: 0 }, uQo: { value: new T.Vector3() }, uQs: { value: new T.Vector3(1, 1, 1) }, uUV: { value: new T.Vector4(0, 0, 1, 1) }, uR: { value: new T.Vector2(1, 1) }, uNs: { value: 1 }, uRot: { value: new T.Matrix3() } });
+const dbg = +new URLSearchParams(globalThis.location?.search).get('dbg'); export function make(defines, own, zone) { if (dbg) defines.DEBUG = dbg; const u = { ...U0(), ...zone.u, ...own }; /* own last: vertex-lit things carry their own light range */ for (const k in G) u[k] = G[k]; return new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERT, fragmentShader: FRAG, defines, uniforms: u }); }
+export const zoneUniforms = (z, id) => { const [x0, z0, x1, z1] = z.rect, open = z.open; const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, y = Math.min(2.6, z.h * .42); return { uLd: { value: LIT }, uLe: { value: BLACK }, uLn: { value: UP }, uR: { value: new T.Vector2(z.lm.rd, z.lm.re) }, uEnv: { value: blackCube }, uEnvE: { value: 1 }, uEnvMip: { value: 6 }, uBoxA: { value: new T.Vector3(x0, 0, z0) }, uBoxB: { value: new T.Vector3(x1, z.h, z1) }, uBoxC: { value: new T.Vector3(cx, y, cz) }, uG: { value: 1 }, uRect: { value: new T.Vector4(-9, -9, 9, 9) } }; };
+export const skyMaterial = () => new T.RawShaderMaterial({ glslVersion: T.GLSL3, side: T.BackSide, depthWrite: false, uniforms: { ...G, uG: { value: 1 } }, vertexShader: `precision highp float; in vec3 position; uniform mat4 viewMatrix, projectionMatrix; out vec3 d; void main() { d = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position * 100., 1.); gl_Position = p.xyww; }`, fragmentShader: `precision highp float; in vec3 d; out vec4 o; ${OUT} ${SKY} void main() { o = finish(skyCol(normalize(d)), 1.); }` });
+export const depthMaterial = () => new T.RawShaderMaterial({ glslVersion: T.GLSL3, side: T.DoubleSide, uniforms: {}, vertexShader: 'precision highp float; in vec4 position; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; void main() { gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position.xyz, 1.); }', fragmentShader: 'precision highp float; out vec4 o; void main() { o = vec4(1.); }' });

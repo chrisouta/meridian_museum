@@ -4,7 +4,22 @@ export const BASE = new URL('../data/', import.meta.url);
 export const progress = { got: 0, want: 0, on: () => {} };
 // For hosting, the shapes of a room travel in one bundle and small pictures on image sheets (tools/pack/bundle.mjs). `raw` and `bitmap` hide the difference.
 const inside = {}, open = {}, cut = {}, sheets = {}; export function bundles(B = {}, C = {}) { for (const name in B) { let off = 0; for (const [path, len] of B[name]) { inside[path] = { name, off, len, n: B[name].length }; off += len; } } for (const name in C) for (const [path, x, y, w, h, len] of C[name]) cut[path] = { name, x, y, w, h, len, n: C[name].length }; }
-async function get(path, tries = 2) { for (let i = 0; ; i++) { try { const r = await fetch(new URL(path, BASE)); if (!r.ok) throw new Error(path + ' ' + r.status); return await r.arrayBuffer(); } catch (e) { if (i >= tries) throw e; await new Promise(k => setTimeout(k, 600 * (i + 1) ** 2)); } } }
+async function get(path, read = r => r.arrayBuffer()) {
+  for (let i = 0; ; i++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    try {
+      const r = await fetch(new URL(path, BASE), { signal: controller.signal });
+      if (!r.ok) throw new Error(path + ' ' + r.status);
+      return await read(r);
+    } catch (e) {
+      if (i >= 2) throw e;
+    } finally {
+      clearTimeout(timeout);
+    }
+    await new Promise(resolve => setTimeout(resolve, 600 * (i + 1) ** 2));
+  }
+}
 async function raw(path) { const e = inside[path]; let b; if (!e) b = await get(path); else { const o = open[e.name] ||= { left: e.n, seen: new Set(), b: get(e.name) }; try { b = (await o.b).slice(e.off, e.off + e.len); } catch (x) { delete open[e.name]; throw x; } if (!o.seen.has(path)) { o.seen.add(path); if (!--o.left) delete open[e.name]; } } progress.got += b.byteLength; progress.on(); return b; }
 const TYPE = { webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png' };
 export const bin = async path => inflate(await raw(path));
@@ -13,9 +28,10 @@ let hand; const asked = new Map(); let ticket = 0;
 const helper = () => { if (hand !== undefined) return hand; try { hand = new Worker(new URL('./decoder.js', import.meta.url), { type: 'module' }); hand.onmessage = ({ data: d }) => { const c = asked.get(d.id); asked.delete(d.id); d.err ? c?.no(new Error(d.err)) : c?.ok(d.out); }; hand.onerror = e => { e.preventDefault?.(); hand = null; for (const c of asked.values()) c.no(new Error('no helper thread')); asked.clear(); }; } catch { hand = null; } return hand; };
 const ask = m => new Promise((ok, no) => { asked.set(++ticket, { ok, no }); hand.postMessage({ id: ticket, ...m }); });
 export async function shapes(path, list, model) { const buf = await raw(path); if (helper()) try { return await ask({ buf, list, model }); } catch (e) { console.warn(e.message); } const u8 = await inflate(buf), out = []; let t = performance.now(); for (const e of list) { out.push(shape(u8, e, model)); if (performance.now() - t > 5) { await new Promise(r => setTimeout(r)); t = performance.now(); } } return out; }
-export const json = async path => (await fetch(new URL(path, BASE))).json();
-const queue = []; let busy = 0; const pump = () => { while (busy < 6 && queue.length) { queue.sort((a, b) => a.pri - b.pri); const q = queue.shift(); busy++; q.run().then(q.ok, q.no).finally(() => { busy--; pump(); }); } };
-export const later = (pri, run) => new Promise((ok, no) => { queue.push({ pri, run, ok, no }); pump(); });
+export const json = path => get(path, r => r.json());
+const queue = []; let busy = 0; const pump = () => { while (busy < 6 && queue.length) { const q = queue.shift(); busy++; q.run().then(q.ok, q.no).finally(() => { busy--; pump(); }); } };
+export const later = (pri, run) => new Promise((ok, no) => { let i = queue.length; while (i && queue[i - 1].pri > pri) i--;
+  queue.splice(i, 0, { pri, run, ok, no }); pump(); });
 export const idle = () => busy + queue.length;
 const PLAIN = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }, whole = async path => createImageBitmap(new Blob([await get(path)], { type: TYPE[path.split('.').pop()] }), PLAIN);
 // one picture from a sheet; the sheet is let go once each of its pictures has been taken
@@ -30,10 +46,56 @@ let able; const skips = () => able ||= (async () => { try { const g = gfx.r.getC
 async function send(t, im, mips, pri, on) { const { r, feed } = gfx, w = im.width, h = im.height; const mb = n => n * 4 / 1e6; try {
   if (w * h <= STRIP * 1.3) await feed.add(pri, mb(w * h), () => { if (!on()) return; t.image = im; t.needsUpdate = true; r.initTexture(t); });
   else { await feed.add(pri, 1, () => { if (!on()) return; t.isFramebufferTexture = true; /* room on the card, nothing in it yet */ t.generateMipmaps = false; t.image = { width: w, height: h }; t.needsUpdate = true; r.initTexture(t); }); const rows = Math.max(1, Math.floor(STRIP / w)), whole = await skips() ? new T.Texture(im) : null; for (let y = 0; y < h && on(); y += rows) { const n = Math.min(rows, h - y), part = whole ? null : await createImageBitmap(im, 0, y, w, n, PLAIN); await feed.add(pri, mb(w * n), () => { if (on()) { const s = whole || new T.Texture(part); s.flipY = false; if (y + n >= h) t.generateMipmaps = mips; r.copyTextureToTexture(s, t, whole ? band(y, y + n, w) : null, new T.Vector2(0, y)); } part?.close(); }); } }
-  if (on()) { t.bytes = w * h * (mips ? 5.33 : 4); feed.held += t.bytes; } } finally { t.generateMipmaps = mips; t.isFramebufferTexture = false; im.close(); if (t.image) t.image = { width: w, height: h }; } }
+  if (on()) { t.bytes = w * h * (mips ? 5.33 : 4); feed.held += t.bytes; } } finally {
+    im.close();
+    if (on()) {
+      t.generateMipmaps = mips;
+      t.isFramebufferTexture = false;
+      if (t.image) t.image = { width: w, height: h };
+    }
+  }
+}
 // A picture that loads itself. release() takes it off the card, fetch() brings it back; onload runs each time it is ready.
 export function texture(path, { srgb = false, repeat = false, mips = true, pri = 5, max = gfx.max, onload } = {}) { const t = new T.Texture(); t.name = path; t.flipY = false; t.generateMipmaps = mips; t.minFilter = mips ? T.LinearMipmapLinearFilter : T.LinearFilter; t.magFilter = T.LinearFilter; t.wrapS = t.wrapT = repeat ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = mips ? gfx.aniso : 1; let turn = 0, tries = 0;
-  t.fetch = (p = pri) => { const me = ++turn, on = () => me === turn; return t.ready = later(p, async () => { if (on()) await send(t, await bitmap(path, /^(l\/|sky)/.test(path) ? 0 : max), mips, p, on); }).then(() => { if (on()) { t.loaded = true; onload?.(t); } return t; }, e => { console.warn(e.message); t.failed = true; if (on() && tries++ < 4) setTimeout(() => { if (on()) t.fetch(p); }, 4000 * tries); }); };
-  t.release = () => { turn++; t.loaded = false; t.dispose(); t.version = 0; t.image = null; if (t.bytes) gfx.feed.held -= t.bytes; t.bytes = 0; }; t.fetch(); return t; }
+  let retry;
+  t.fetch = (p = pri) => {
+    if (t.loaded || t.pending) return t.ready;
+    t.pending = true;
+    const me = ++turn, on = () => me === turn;
+    clearTimeout(retry);
+    return t.ready = later(p, async () => {
+      if (on()) await send(t, await bitmap(path, /^(l\/|sky)/.test(path) ? 0 : max), mips, p, on);
+    }).then(() => {
+      if (on()) {
+        tries = 0;
+        t.pending = t.failed = false;
+        t.loaded = true;
+        onload?.(t);
+      }
+      return t;
+    }, e => {
+      if (!on()) return;
+      console.warn(path, e.message);
+      t.pending = false;
+      t.failed = true;
+      if (tries++ < 4) retry = setTimeout(() => { if (on()) t.fetch(p); }, 4000 * tries);
+    });
+  };
+  t.release = () => {
+    clearTimeout(retry);
+    turn++;
+    tries = 0;
+    t.loaded = t.failed = t.pending = false;
+    t.dispose();
+    t.version = 0;
+    t.image = null;
+    t.generateMipmaps = mips;
+    t.isFramebufferTexture = false;
+    if (t.bytes) gfx.feed.held -= t.bytes;
+    t.bytes = 0;
+  };
+  t.fetch();
+  return t;
+}
 const px = (r, g, b, a = 255, srgb) => { const t = new T.DataTexture(new Uint8Array([r, g, b, a]), 1, 1); t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.needsUpdate = true; return t; };
 export const WHITE = px(255, 255, 255, 255, true), FLAT = px(128, 128, 255), GREY = px(150, 146, 138, 255, true), BLACK = px(0, 0, 0), LIT = px(90, 88, 84), UP = px(128, 200, 128);

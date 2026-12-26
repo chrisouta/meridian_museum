@@ -33,25 +33,56 @@ export class Player {
   }
   confine(x, z, zone, extra) { let best = null, bd = 1e9; for (const s of this.shapes) { if (zone && s.z !== zone) continue; const p = this.nearest(s, x, z, extra), d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd) { bd = d; best = p; if (!d) break; } } return best || [x, z]; }
   push(x, z, r = R) {
-    for (let it = 0; it < 3; it++) for (const c of this.bounds) {
-      if (c.t === 'c') { const dx = x - c.a[0], dz = z - c.a[1], q = c.a[2] + r, l2 = dx * dx + dz * dz; if (l2 < q * q) { const l = Math.sqrt(l2); x = c.a[0] + (l > 1e-4 ? dx / l : 1) * q; z = c.a[1] + (l > 1e-4 ? dz / l : 0) * q; } }
-      else if (c.t === 's') { const [x0, z0, x1, z1] = c.a, ex = x1 - x0, ez = z1 - z0, t = clamp(((x - x0) * ex + (z - z0) * ez) / (ex * ex + ez * ez), 0, 1), dx = x - x0 - ex * t, dz = z - z0 - ez * t, l = Math.hypot(dx, dz); if (l < r) { x += dx / (l || 1) * (r - l); z += dz / (l || 1) * (r - l); } }
-      else { const [cx, cz, hw, hd, ry] = c.a, co = Math.cos(ry), si = Math.sin(ry), dx = x - cx, dz = z - cz; if (dx * dx + dz * dz > (Math.hypot(hw, hd) + r) ** 2) continue; let u = dx * co - dz * si, v = dx * si + dz * co; const pu = clamp(u, -hw, hw), pv = clamp(v, -hd, hd); let nu = u - pu, nv = v - pv, l = Math.hypot(nu, nv); if (l >= r) continue; if (l > 1e-5) { u = pu + nu / l * r; v = pv + nv / l * r; } else if (hw - Math.abs(u) < hd - Math.abs(v)) u = Math.sign(u || 1) * (hw + r); else v = Math.sign(v || 1) * (hd + r); x = cx + u * co + v * si; z = cz - u * si + v * co; }
+    for (let it = 0; it < 3; it++) {
+      const beforeX = x, beforeZ = z;
+      for (const c of this.bounds) {
+        if (c.t === 'c') { const dx = x - c.a[0], dz = z - c.a[1], q = c.a[2] + r, l2 = dx * dx + dz * dz; if (l2 < q * q) { const l = Math.sqrt(l2); x = c.a[0] + (l > 1e-4 ? dx / l : 1) * q; z = c.a[1] + (l > 1e-4 ? dz / l : 0) * q; } }
+        else if (c.t === 's') { const [x0, z0, x1, z1] = c.a, ex = x1 - x0, ez = z1 - z0, t = clamp(((x - x0) * ex + (z - z0) * ez) / (ex * ex + ez * ez), 0, 1), dx = x - x0 - ex * t, dz = z - z0 - ez * t, l = Math.hypot(dx, dz); if (l < r) { x += dx / (l || 1) * (r - l); z += dz / (l || 1) * (r - l); } }
+        else {
+          // A rotated box cannot reach farther on either axis than the sum of its half-sizes.
+          const [cx, cz, hw, hd, ry] = c.a, dx = x - cx, dz = z - cz, reach = hw + hd + r;
+          if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
+          const co = Math.cos(ry), si = Math.sin(ry);
+          let u = dx * co - dz * si, v = dx * si + dz * co; const pu = clamp(u, -hw, hw), pv = clamp(v, -hd, hd); let nu = u - pu, nv = v - pv, l = Math.hypot(nu, nv); if (l >= r) continue; if (l > 1e-5) { u = pu + nu / l * r; v = pv + nv / l * r; } else if (hw - Math.abs(u) < hd - Math.abs(v)) u = Math.sign(u || 1) * (hw + r); else v = Math.sign(v || 1) * (hd + r); x = cx + u * co + v * si; z = cz - u * si + v * co; }
+      }
+      if (x === beforeX && z === beforeZ) break;
     }
     return [x, z];
   }
-  settle(x, z, zone) { for (let i = 0; i < 6; i++) { [x, z] = this.push(x, z); [x, z] = this.confine(x, z, i < 4 ? zone : undefined); } return [x, z]; }
+  settle(x, z, zone) {
+    for (let i = 0; i < 6; i++) {
+      const [px, pz] = this.push(x, z);
+      const [nx, nz] = this.confine(px, pz, i < 4 ? zone : undefined);
+      if (x === px && z === pz && x === nx && z === nz) break;
+      x = nx;
+      z = nz;
+    }
+    return [x, z];
+  }
   zoneAt(x, z) {
     for (const s of this.shapes) if (s.t === 'd' && x >= s.a[0] && x <= s.a[2] && z >= s.a[1] && z <= s.a[3]) { const p = this.doors[s.z]; if (!p) continue; const k = p.ax === 'z' ? 1 : 0, pl = p.q[0][k ? 2 : 0], v = k ? z : x; const ra = this.w.man.zones[p.a].rect, ca = k ? (ra[1] + ra[3]) / 2 : (ra[0] + ra[2]) / 2; return (v < pl) === (ca < pl) ? p.a : p.b; }
-    let best = 'P', bd = 1e9; for (const s of this.shapes) { if (s.t === 'd') continue; const p = this.nearest(s, x, z, -R), d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd - 1e-9) { bd = d; best = s.z; } } return best;
+    let best = 'P', bd = 1e9; for (const s of this.shapes) { if (s.t === 'd') continue; const p = this.nearest(s, x, z, -R), d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd - 1e-9) { bd = d; best = s.z; if (!d) break; } } return best;
   }
   ground(x, z) { if (z < 21.4 && Math.abs(x) < 16 || z < 9.3) return 0; if (Math.abs(x) < 16) return -1.5 * clamp((z - 28) / 3.5, 0, 1); return -1.5; }
 
   // ---- input
   bind() {
-    const d = this.dom; let drag = null; const ptr = new Map(); let pinch = 0;
+    const d = this.dom, ptr = new Map();
+    let pinch = 0;
+    this.resetInput = () => {
+      this.keys.clear();
+      this.vel.set(0, 0, 0);
+      this.spin = pinch = 0;
+      this.stick = { x: 0, y: 0 };
+      this.hover = null;
+      this.onHover(null);
+      for (const id of ptr.keys()) if (d.hasPointerCapture(id)) d.releasePointerCapture(id);
+      ptr.clear();
+      if (document.pointerLockElement === d) document.exitPointerLock();
+      this.moved = 1;
+    };
     addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !this.enabled) return; if (/^(Key[WASDQE]|Arrow)/.test(e.code)) { this.keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); if (this.mode === 'inspect' && /Key[WS]|Arrow(Up|Down)/.test(e.code) === false) return; } if (e.shiftKey) this.keys.add('Shift'); });
-    addEventListener('keyup', e => { this.keys.delete(e.code); if (!e.shiftKey) this.keys.delete('Shift'); }); addEventListener('blur', () => this.keys.clear());
+    addEventListener('keyup', e => { this.keys.delete(e.code); if (!e.shiftKey) this.keys.delete('Shift'); }); addEventListener('blur', this.resetInput);
     d.addEventListener('contextmenu', e => e.preventDefault());
     d.addEventListener('pointerdown', e => { if (!this.enabled) return; d.focus({ preventScroll: true }); if (document.pointerLockElement === d) { this.pick(0, 0); return; } d.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), move: 0, stick: e.pointerType === 'touch' && this.mode === 'walk' && e.clientX < innerWidth * .42 && e.clientY > innerHeight * .4 && ![...ptr.values()].some(p => p.stick) }); pinch = 0; });
     d.addEventListener('pointermove', e => {
@@ -62,8 +93,9 @@ export class Player {
       if (ptr.size === 2 && this.mode === 'inspect') { const [a, b] = [...ptr.values()], l = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) this.zoom(pinch / l); pinch = l; return; }
       if (p.move < 4) return; if (this.hover) { this.hover = null; this.onHover(null); } /* no name tag while turning */ if (this.mode === 'inspect') this.drag(dx, dy); else this.turn(-dx * .0042, -dy * .0042);
     });
-    const up = e => { const p = ptr.get(e.pointerId); if (!p) return; ptr.delete(e.pointerId); pinch = 0; if (p.stick) this.stick = { x: 0, y: 0 }; if (e.type === 'pointerup' && p.move < 7 && performance.now() - p.t < 500) this.pick(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); };
-    d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up); d.addEventListener('pointerleave', () => { this.hover = null; });
+    const up = e => { const p = ptr.get(e.pointerId); if (!p) return; ptr.delete(e.pointerId); pinch = 0; if (p.stick) this.stick = { x: 0, y: 0 }; if (this.enabled && e.type === 'pointerup' && p.move < 7 && performance.now() - p.t < 500) this.pick(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); };
+    d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up); d.addEventListener('lostpointercapture', up);
+    d.addEventListener('pointerleave', () => { this.hover = null; this.onHover(null); });
     d.addEventListener('wheel', e => { if (!this.enabled) return; e.preventDefault(); const k = clamp(e.deltaY * (e.deltaMode ? 18 : 1), -240, 240); if (this.mode === 'inspect') this.zoom(Math.exp(k * .0016)); else { this.fovT = clamp((this.fovT || this.fov) * Math.exp(k * .0009), 26, 72); this.moved = 1; } }, { passive: false });
   }
   turn(a, b) { const k = this.look * (this.fov / 62); this.yaw = wrapA(this.yaw - a * k); this.pitch = clamp(this.pitch - b * k, -1.35, 1.35); this.moved = 1; }
@@ -104,13 +136,16 @@ export class Player {
     const p = t.clone().addScaledVector(n, I.d + (I.type !== 'flat' ? 0 : RISE[I.e.kind] ?? (I.e.flat ? .04 : 0))); /* close to the picture there is nothing to bump into */ if (I.type === 'flat' && !I.e.long && I.d > .45) { const c = this.confine(p.x, p.z, I.e.z, -.12); p.x = c[0]; p.z = c[1]; } if (I.type === 'orbit' && !(I.near && I.d < .9)) { const z = this.w.man.zones[I.e.z], q = z.rect, c = z.open ? [clamp(p.x, q[0] + .4, q[2] - .4), clamp(p.z, q[1] + .4, q[3] - .4)] : this.confine(p.x, p.z, I.e.z, -.12); p.x = c[0]; p.z = c[1]; const g = this.ground(p.x, p.z); p.y = clamp(p.y, g + .25, Math.max(g + 1, z.open ? 40 : Math.min(z.h - .35, I.e.kind === 'colossus' ? 4.6 : 99))); }
     const M = new T.Matrix4().lookAt(p, t, Math.abs(n.y) > .98 ? I.up || new V3(0, 0, -1) : up); out.q.setFromRotationMatrix(M); out.p.copy(p); this.shift = [this.panel.x, this.panel.y]; return out;
   }
-  inspect(e) { this.keys.clear(); this.stick = { x: 0, y: 0 }; if (document.pointerLockElement) document.exitPointerLock(); if (this.mode === 'walk') this.home = { pos: this.pos.clone(), yaw: this.yaw, pitch: this.pitch }; this.I = this.frameFor(e); this.fly(() => this.pose(this.I), this.fov0(), 'inspect', true); }
-  reframe() { const I = this.I; if (I && this.mode !== 'walk') { const n = this.frameFor(I.e); I.max = n.max; if (I.home) I.home.d = n.d; if (I.at) this.detail(I.e, I.at); else I.d = n.d; this.moved = 1; } }
+  inspect(e) { this.resetInput(); if (this.mode === 'walk') this.home = { pos: this.pos.clone(), yaw: this.yaw, pitch: this.pitch }; this.I = this.frameFor(e); this.fly(() => this.pose(this.I), this.fov0(), 'inspect', true); }
+  reframe() { const I = this.I; if (I && this.mode !== 'walk') { const n = this.frameFor(I.e); I.max = n.max;
+      if (this.mode === 'fly') this.F.fov = this.fov0();
+      else this.fov = this.fov0();
+      if (I.home) I.home.d = n.d; if (I.at) this.detail(I.e, I.at); else I.d = n.d; this.moved = 1; } }
   // go to a detail: u, v from the top left corner of the picture, s = share of its height (or width) to fill the view; null = the whole work again
   detail(e, d) { const I = this.I; if (!I || I.e.id !== e.id) return; I.at = d; const h = I.home ||= { u: I.u, v: I.v, d: I.d, a: I.a, b: I.b, w: 0, near: 0 }; if (!d) { Object.assign(I, h); } else if (I.path) { I.u = clamp(d.at * I.path.reduce((q, g) => q + g.w, 0), I.lo, I.hi); I.v = 0; I.d = Math.min(I.d, 1.1); } else if (I.type === 'flat') { const tan = Math.tan(this.fov0() * Math.PI / 360), H = I.hh * 2 * (d.s || .3), av = 1 - this.panel.y, ah = this.w.cam.aspect * (1 - this.panel.x); I.u = (d.u - .5) * 2 * I.hw; I.v = (.5 - d.v) * 2 * I.hh; I.d = clamp(H / (2 * tan * Math.min(av, ah)), I.min, I.max); } else if (d.u != null) { const tan = Math.tan(this.fov0() * Math.PI / 360), [W, H, b] = FACE[I.e.kind] || [I.e.w, I.e.h, 0]; I.a = Math.atan2(I.n.x, I.n.z); I.b = b; I.v = (.5 - d.v) * H; I.w = (d.u - .5) * W; I.d = Math.max(.2, H * (d.s || .3) / (2 * tan * Math.min(1 - this.panel.y, this.w.cam.aspect * (1 - this.panel.x))) + .04); I.near = 1; } else { I.a = h.a + (d.a || 0); I.b = d.b ?? h.b; I.v = d.y || 0; I.w = d.x || 0; I.d = clamp(h.d * (d.k || .5), I.min * (d.k < .6 ? .5 : 1), I.max); } this.moved = 1; }
   zoom(k) { const I = this.I; if (!I) return; I.at = null; I.d = clamp(I.d * k, Math.min(I.min, I.d), I.max); this.moved = 1; }
   drag(dx, dy) { const I = this.I; if (!I) return; I.at = null; if (I.type === 'flat') { const s = 2 * I.d * Math.tan(this.fov0() * Math.PI / 360) / innerHeight; I.u = I.path ? clamp(I.u - dx * s, I.lo, I.hi) : clamp(I.u - dx * s, -I.hw, I.hw); I.v = clamp(I.v + dy * s, -I.hh, I.hh); } else { I.a -= dx * .006; I.b = clamp(I.b + dy * .005, -1.2, 1.35); } this.moved = 1; }
-  leave() { if (this.mode === 'walk') return; const e = this.I?.e; const s = this.standAt(e); this.pos.set(s.x, this.ground(s.x, s.z), s.z); this.yaw = s.yaw; this.pitch = s.pitch; this.I = null; this.shift = null; this.fly(() => this.walkPose(), 62, 'walk'); this.onLeave(); }
+  leave() { if (!this.I) return; this.resetInput(); const e = this.I.e; const s = this.standAt(e); this.pos.set(s.x, this.ground(s.x, s.z), s.z); this.yaw = s.yaw; this.pitch = s.pitch; this.I = null; this.shift = null; this.fly(() => this.walkPose(), 62, 'walk'); this.onLeave(); }
   standAt(e) { const far = e.kind === 'print' || e.kind === 'case' || e.long ? 1.25 : clamp(Math.max(e.h * 1.05, e.w * .8, 1.5), 1.3, 9); let [x, z] = e.stand ? e.stand : [e.c[0] + e.n[0] * far, e.c[2] + e.n[2] * far]; if (e.path) { const u = this.I?.e === e ? this.I.u : e.path[0].w * .25, g = e.path.find(g => u <= g.s + g.w) || e.path[0], k = u - g.s - g.w / 2; x = g.c[0] + g.r[0] * k + g.n[0] * 1.5; z = g.c[2] + g.r[2] * k + g.n[2] * 1.5; [x, z] = this.settle(x, z, e.z); return { x, z, yaw: Math.atan2(g.n[0], g.n[2]), pitch: 0 }; } if (e.film) { x = e.c[0] + .5; z = e.c[2] + 6.2; } if (e.long && !e.ceil) { x = e.c[0] + e.n[0] * 1.1; z = e.c[2] + e.n[2] * 1.1; } if (e.stand && this.bounds.some(c => c.t === 'c' && Math.hypot(c.a[0] - x, c.a[1] - z) < c.a[2] + R)) { const dx = x - e.c[0], dz = z - e.c[2], l = Math.hypot(dx, dz) || 1; x += dx / l * .8; z += dz / l * .8; } [x, z] = this.settle(x, z, e.z); const y = this.ground(x, z) + EYE; const dx = e.c[0] - x, dz = e.c[2] - z; return { x, z, yaw: Math.atan2(-dx, -dz), pitch: clamp(Math.atan2(e.c[1] - y, Math.hypot(dx, dz)), -.9, e.ceil ? 1.2 : .7) }; }
   walkPose(out = { p: new V3(), q: new T.Quaternion() }) { out.p.set(this.pos.x, this.pos.y + this.eye, this.pos.z); out.q.setFromEuler(new T.Euler(this.pitch, this.yaw, 0, 'YXZ')); return out; }
   fly(to, fov, mode, inspect) { const c = this.w.cam; this.F = { p: c.position.clone(), q: c.quaternion.clone(), f: this.fov, s: inspect ? [0, 0] : (this.shiftNow || [0, 0]), to, fov, t: 0, T: this.reduced ? .01 : clamp(.55 + c.position.distanceTo(to().p) * .09, .6, 1.6), mode }; this.mode = 'fly'; this.moved = 1; }
@@ -123,7 +158,14 @@ export class Player {
     if (this.mode === 'walk') {
       let f = 0, s = 0; if (this.enabled) { if (k.has('KeyW') || k.has('ArrowUp')) f++; if (k.has('KeyS') || k.has('ArrowDown')) f--; if (k.has('KeyD')) s++; if (k.has('KeyA')) s--; let t = 0; if (k.has('ArrowLeft') || k.has('KeyQ')) t++; if (k.has('ArrowRight') || k.has('KeyE')) t--; if (t) { this.spin = (this.spin || 0) + (t * 1.75 - (this.spin || 0)) * Math.min(1, dt * 9); } else this.spin = (this.spin || 0) * Math.exp(-dt * 12); if (Math.abs(this.spin) > .002) { this.yaw = wrapA(this.yaw + this.spin * dt); this.moved = 1; } f -= this.stick.y; s += this.stick.x; }
       const l = Math.hypot(f, s), sp = (k.has('Shift') ? 5.4 : 2.75) * Math.min(1, l) * (this.zone === 'P' || this.zone === 'N' ? 1.25 : 1); const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw); const tx = l ? (-sy * f + cy * s) / l * sp : 0, tz = l ? (-cy * f - sy * s) / l * sp : 0; const a = 1 - Math.exp(-dt * (l ? 9 : 12)); this.vel.x += (tx - this.vel.x) * a; this.vel.z += (tz - this.vel.z) * a; const v = Math.hypot(this.vel.x, this.vel.z);
-      if (v > .015) { const ox = this.pos.x, oz = this.pos.z; const n = Math.max(1, Math.ceil(v * dt / .12)); for (let i = 0; i < n; i++) { let x = this.pos.x + this.vel.x * dt / n, z = this.pos.z + this.vel.z * dt / n; [x, z] = this.push(x, z); [x, z] = this.confine(x, z); const q = this.push(x, z); if (Math.hypot(q[0] - x, q[1] - z) > .02) break; this.pos.x = x; this.pos.z = z; } const m = Math.hypot(this.pos.x - ox, this.pos.z - oz); this.step += m; if (this.step > .78) { this.step = 0; this.onStep(this.zone, k.has('Shift')); } this.moved = 1; }
+      if (v > .015) { const ox = this.pos.x, oz = this.pos.z; const n = Math.max(1, Math.ceil(v * dt / .12)); for (let i = 0; i < n; i++) { let x = this.pos.x + this.vel.x * dt / n, z = this.pos.z + this.vel.z * dt / n; [x, z] = this.push(x, z); [x, z] = this.confine(x, z); const q = this.push(x, z); if (Math.hypot(q[0] - x, q[1] - z) > .02) break;
+        // Stay on the loaded side of a doorway while the next room is arriving.
+        const next = this.zoneAt(x, z);
+        if (next !== this.zone && this.w.zones && this.w.zones[next].state !== 2) {
+          this.onWait?.(next);
+          break;
+        }
+        this.pos.x = x; this.pos.z = z; } const m = Math.hypot(this.pos.x - ox, this.pos.z - oz); this.step += m; if (this.step > .78) { this.step = 0; this.onStep(this.zone, k.has('Shift')); } this.moved = 1; }
       const g = this.ground(this.pos.x, this.pos.z); if (Math.abs(g - this.pos.y) > 1e-4) { this.pos.y += (g - this.pos.y) * Math.min(1, dt * 14); this.moved = 1; }
       const ft = this.fovT || 62; if (Math.abs(ft - this.fov) > .02) { this.fov += (ft - this.fov) * Math.min(1, dt * 10); this.moved = 1; } if (l && this.fovT && this.fovT < 62) this.fovT = Math.min(62, this.fovT + dt * 40);
       const q = this.walkPose(); c.position.copy(q.p); if (!this.reduced && v > .4) c.position.y += Math.sin(this.step / .78 * Math.PI * 2) * .011; c.quaternion.copy(q.q); this.shiftNow = [0, 0];

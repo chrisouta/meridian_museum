@@ -42,8 +42,21 @@ export async function shapes(path, list, model, expected) {
   if (helper()) try { return await ask({ buf, list, model }); } catch (e) { console.warn(e.message); } const u8 = await inflate(buf), out = []; let t = performance.now(); for (const e of list) { out.push(shape(u8, e, model)); if (performance.now() - t > 5) { await new Promise(r => setTimeout(r)); t = performance.now(); } } return out; }
 export const json = path => get(path, r => r.json());
 const queue = []; let busy = 0; const pump = () => { while (busy < 6 && queue.length) { const q = queue.shift(); busy++; q.run().then(q.ok, q.no).finally(() => { busy--; pump(); }); } };
-export const later = (pri, run) => new Promise((ok, no) => { let i = queue.length; while (i && queue[i - 1].pri > pri) i--;
-  queue.splice(i, 0, { pri, run, ok, no }); pump(); });
+function enqueue(job) {
+  let i = queue.length;
+  while (i && queue[i-1].pri > job.pri) i--;
+  queue.splice(i, 0, job);
+  pump();
+}
+export const later = (pri, run, owner) => new Promise((ok, no) => enqueue({pri, run, owner, ok, no}));
+// Reorder waiting work. In-flight requests keep their promise and are never restarted.
+function promote(owner, pri) {
+  const i = queue.findIndex(q => q.owner === owner && q.pri > pri);
+  if (i < 0) return;
+  const [job] = queue.splice(i, 1);
+  job.pri = pri;
+  enqueue(job);
+}
 export const idle = () => busy + queue.length;
 const PLAIN = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }, whole = async path => createImageBitmap(new Blob([await get(path)], { type: TYPE[path.split('.').pop()] }), PLAIN);
 // one picture from a sheet; the sheet is let go once each of its pictures has been taken
@@ -71,13 +84,17 @@ async function send(t, im, mips, pri, on) { const { r, feed } = gfx, w = im.widt
 export function texture(path, { srgb = false, repeat = false, mips = true, pri = 5, max = gfx.max, onload } = {}) { const t = new T.Texture(); t.name = path; t.flipY = false; t.generateMipmaps = mips; t.minFilter = mips ? T.LinearMipmapLinearFilter : T.LinearFilter; t.magFilter = T.LinearFilter; t.wrapS = t.wrapT = repeat ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = mips ? gfx.aniso : 1; let turn = 0, tries = 0;
   let retry;
   t.fetch = (p = pri) => {
-    if (t.loaded || t.pending) return t.ready;
+    if (t.loaded) return t.ready;
+    if (t.pending) {
+      promote(t, p);
+      return t.ready;
+    }
     t.pending = true;
     const me = ++turn, on = () => me === turn;
     clearTimeout(retry);
     return t.ready = later(p, async () => {
       if (on()) await send(t, await bitmap(path, /^(l\/|sky)/.test(path) ? 0 : max), mips, p, on);
-    }).then(() => {
+    }, t).then(() => {
       if (on()) {
         tries = 0;
         t.pending = t.failed = false;

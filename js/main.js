@@ -52,6 +52,7 @@ async function startMuseum(content, man) {
   function cancelTrip() {
     transition++;
     busy = false;
+    world.goalWork = null;
     $('veil').classList.remove('on');
     syncInput();
   }
@@ -84,7 +85,7 @@ async function startMuseum(content, man) {
       const pickedNearby = c === e && world.vis?.has(e.z) && player.mode === 'walk';
       // Reuse the room fade for distant or obstructed jumps within one gallery.
       if (Z.state !== 2 || Z.asleep || (e.z !== player.zone && !pickedNearby) || player.needsTransfer(e)) {
-        return trip(e.z, () => { player.goTo(e); player.update(0); show(); });
+        return trip(e.z, () => { player.goTo(e); player.update(0); show(); }, e.id);
       }
       cancelTrip();
       show();
@@ -145,16 +146,17 @@ async function startMuseum(content, man) {
   const frames = n => new Promise(r => { const f = () => { dirty = performance.now() + 200; n-- > 0 ? requestAnimationFrame(f) : r(); }; f(); }); const snap = () => { world.adapt = undefined; touch(); };
   // Only the latest destination can move the visitor or unlock the controls.
   // Leave the current work and tour intact until the destination is ready.
-  async function trip(z, arrive) {
+  async function trip(z, arrive, work) {
     const ticket = ++transition;
     busy = true;
     world.goal = z;
+    world.goalWork = work;
     syncInput();
     $('veil').classList.add('on');
     try {
       await pause(player.reduced ? 20 : 260);
       if (ticket !== transition) return false;
-      if (z) await ready(z, ticket);
+      if (z) await ready(z, ticket, work);
       if (ticket !== transition) return false;
       arrive();
       snap();
@@ -175,7 +177,7 @@ async function startMuseum(content, man) {
   // ---- loading, nearest rooms first
   const bytes = man.bytes || {}, zoneBytes = z => ['g/' + z + '.bin', ...['d.webp', 'e.webp', 'n.jpg'].map(f => `l/${z}_${f}`)].reduce((a, f) => a + (bytes[f] || 0), 0); const FIRST = ['P', 'V', 'R'];
   const pause = ms => new Promise(r => setTimeout(r, ms));
-  async function ready(z, ticket) {
+  async function ready(z, ticket, work) {
     const Z = world.zones[z];
     for (let n = 0; Z.state !== 2; n++) {
       if (ticket !== transition) return;
@@ -187,7 +189,9 @@ async function startMuseum(content, man) {
     }
     if (ticket !== transition) return;
     world.wake(Z, 0);
-    if (Z.tex.some(e => !e.t.loaded)) await Promise.race([Promise.all(Z.tex.map(e => e.t.ready)), pause(1200)]);
+    const selected = pictures.prepare(Z, work);
+    const pending = selected.length ? selected : Z.tex.filter(e => !e.t.loaded).map(e => e.t.ready);
+    if (pending.length) await Promise.race([Promise.all(pending), pause(1200)]);
     await frames(2);
   }
   const AHEAD = +query.get('ahead') || 2;

@@ -26,7 +26,8 @@ void main() { vO = position.xyz * uQs + uQo; vec4 w = modelMatrix * vec4(positio
 #ifdef VCOL
   vCol = color.rgb;
 #endif
-  gl_Position = projectionMatrix * viewMatrix * w; }`;
+  // Transform to eye space first to keep small depth differences at distant walls.
+  gl_Position = projectionMatrix * (viewMatrix * w); }`;
 export const OUT = /* glsl */`
 uniform float uExp, uOut, uG;
 vec3 neutral(vec3 c) { float x = min(c.r, min(c.g, c.b)); float o = x < .08 ? x - 6.25 * x * x : .04; c -= o; float p = max(c.r, max(c.g, c.b)); const float s = .56; if (p < s) return c; const float d = 1. - s; float n = 1. - d * d / (p + d - s); c *= n / p; float g = 1. - 1. / (.12 * (p - n) + 1.); return mix(c, vec3(n), g); }

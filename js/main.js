@@ -65,13 +65,13 @@ async function startMuseum(content, man) {
     kind: id => { const e = man.items[man.itemIx[id]]; return e.flat || e.long ? 'flat' : 'orbit'; },
     film: () => world.cinema?.now,
     set(k, v) { S[k] = v; save(); if (k === 'sound') { sound.set(v); if (v) sound.start(); } if (k === 'look') player.look = v; if (k === 'quality') { tune(); resize(); } touch(); },
-    async open(c, stop = null) {
+    async open(c, stop = null, which) {
       const e = man.items[man.itemIx[c?.id]];
       if (!e) return false;
       ui.tip(null);
       const show = () => {
         ui.hint(null);
-        ui.setTour(stop);
+        ui.setTour(stop, which);
         ui.panel(e.id);
         if (e.film) world.cinema?.show(e.id);
         player.panel = ui.covered();
@@ -129,10 +129,10 @@ async function startMuseum(content, man) {
         world.setNight(night ? 1 : 0);
       });
     },
-    tour(i) {
+    tour(i, which = ui.which || 0) {
       if (i == null) return act.close();
-      const id = ui.trail().stops[i];
-      if (id) return act.open({ id }, i);
+      const id = content.tours[which]?.stops[i];
+      if (id) return act.open({ id }, i, which);
     },
     step(delta) {
       if (ui.tour != null) return act.tour(ui.tour + delta);

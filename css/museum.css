@@ -54,6 +54,14 @@ body.reading #hint { top: max(82px, calc(env(safe-area-inset-top) + 66px)); bott
 #panel { position: fixed; right: 0; top: 0; bottom: 0; width: 400px; background: var(--paper); box-shadow: var(--shade); display: flex; flex-direction: column; animation: in .35s ease-out; } @keyframes in { from { transform: translateX(40px); opacity: 0; } }
 #panel .top { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px 0 24px; } #panel .langs { margin-left: -12px; }
 #panel .scroll { flex: 1; overflow: auto; padding: 14px 28px 20px; overscroll-behavior: contain; } #panel h2 { font-size: 29px; } #panel .also { margin: 8px 0 0; color: var(--soft); font-size: 15px; line-height: 1.45; } #panel .also span { display: block; }
+#panel .prompt {
+  margin: 16px 0 0;
+  padding-inline-start: 13px;
+  border-inline-start: 2px solid var(--blue);
+  font-size: 16px;
+  line-height: 1.55;
+}
+#panel .prompt b { display: block; margin-bottom: 3px; color: var(--blue); font-size: 13px; font-weight: 500; }
 #panel .by { margin: 14px 0 0; font-size: 16px; } #panel .by span { display: block; } #panel .text { margin: 18px 0 20px; font-size: 16.5px; line-height: 1.68; } #panel .text:lang(ja), #panel .text:lang(zh) { line-height: 1.88; }
 #panel dl { margin: 0; border-top: 1px solid var(--line); font-size: 14.5px; } #panel dl div { display: grid; grid-template-columns: 92px 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); } #panel dt { color: var(--soft); } #panel dd { margin: 0; overflow-wrap: anywhere; }
 #panel .way { font-size: 14px; color: var(--soft); margin: 14px 0 0; } #panel .foot { display: flex; border-top: 1px solid var(--line); } #panel .foot button { flex: 1; font-size: 14.5px; min-height: 54px; display: flex; align-items: center; justify-content: center; gap: 7px; } #panel .foot button:disabled { opacity: .45; cursor: default; } #panel .foot button:enabled:hover, .ic:hover { background: var(--raise); } #panel .foot button + button { border-left: 1px solid var(--line); }

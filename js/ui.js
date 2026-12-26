@@ -26,10 +26,16 @@ export class UI {
   // ---- description of a work
   panel(id) {
     speech.stop(); this.open = id; if (id) this.act.saw(id); const P = $('panel'); if (!id) { P.hidden = true; document.body.classList.remove('reading'); return; } document.body.classList.add('reading'); const e = this.items[this.ix[id]], l = this.lang, was = P.hidden; const stop = this.tour;
-    const row = (k, v) => v && el('div', {}, el('dt', {}, this.t(k)), el('dd', {}, v)); const listen = el('button', { type: 'button', on: { click: () => { if (listen.dataset.on) { speech.stop(); say(false); } else if (speech.say(e.t[l] + (l ? '。' : '. ') + e.x[l], l, () => say(false))) say(true); else this.hint(this.t('voice')); } } }); const say = on => { listen.dataset.on = on ? '1' : ''; listen.replaceChildren(icon(on ? 'stop' : 'listen'), this.t(on ? 'stop' : 'listen')); }; say(false);
+    const tour = stop == null ? null : this.trail();
+    const prompt = tour?.notes?.[id]?.[l];
+    const narration = [e.t[l], prompt, e.x[l]].filter(Boolean).map((text, i) =>
+      i === 0 ? text + (l ? '。' : '.') : text).join(' ');
+    const row = (k, v) => v && el('div', {}, el('dt', {}, this.t(k)), el('dd', {}, v)); const listen = el('button', { type: 'button', on: { click: () => { if (listen.dataset.on) { speech.stop(); say(false); } else if (speech.say(narration, l, () => say(false))) say(true); else this.hint(this.t('voice')); } } }); const say = on => { listen.dataset.on = on ? '1' : ''; listen.replaceChildren(icon(on ? 'stop' : 'listen'), this.t(on ? 'stop' : 'listen')); }; say(false);
     const src = [...(e.img || []).map(s => el('span', {}, el('a', { href: s.u, target: '_blank', rel: 'noopener' }, s.a || s.f.replace(/\.\w+$/, '')), ` (${s.l}) `)), ...(e.src ? [el('span', {}, el('a', { href: e.src.u, target: '_blank', rel: 'noopener' }, e.src.a), ` (${e.src.l})`)] : [])];
     P.replaceChildren(el('div', { class: 'top' }, el('div', { class: 'langs' }, this.langButtons()), el('button', { type: 'button', class: 'ic', 'aria-label': this.t('back'), title: this.t('back'), on: { click: () => this.act.close() } }, icon('close'))),
-      el('div', { class: 'scroll', tabindex: '-1' }, el('h2', {}, e.t[l]), el('p', { class: 'also' }, [0, 1, 2].filter(i => i !== l).map(i => el('span', { lang: LANG[i] }, e.t[i]))), el('p', { class: 'by' }, [e.a[l], e.d?.[l]].filter(Boolean).map(x => el('span', {}, x))), el('p', { class: 'text', lang: LANG[l] }, e.x[l]), this.closer(e), this.links(e), el('dl', {}, row('medium', e.m?.[l]), row('dims', size(e)), row('home', e.l[l]), src.length ? el('div', {}, el('dt', {}, this.t(e.src ? 'model' : 'source')), el('dd', {}, src)) : null), el('p', { class: 'way' }, this.t(this.act.kind(id) === 'flat' ? 'zoom' : 'turn'))),
+      el('div', { class: 'scroll', tabindex: '-1' }, el('h2', {}, e.t[l]), el('p', { class: 'also' }, [0, 1, 2].filter(i => i !== l).map(i => el('span', { lang: LANG[i] }, e.t[i]))), el('p', { class: 'by' }, [e.a[l], e.d?.[l]].filter(Boolean).map(x => el('span', {}, x))),
+        prompt ? el('p', { class: 'prompt', lang: LANG[l] }, el('b', {}, tour.name[l]), prompt) : null,
+        el('p', { class: 'text', lang: LANG[l] }, e.x[l]), this.closer(e), this.links(e), el('dl', {}, row('medium', e.m?.[l]), row('dims', size(e)), row('home', e.l[l]), src.length ? el('div', {}, el('dt', {}, this.t(e.src ? 'model' : 'source')), el('dd', {}, src)) : null), el('p', { class: 'way' }, this.t(this.act.kind(id) === 'flat' ? 'zoom' : 'turn'))),
       el('div', { class: 'foot' }, el('button', { type: 'button', disabled: stop === 0, on: { click: () => this.act.step(-1) } }, icon('prev'), this.t('prev')), speech.ok ? listen : null, el('button', { type: 'button', disabled: stop != null && stop === this.trail().stops.length - 1, on: { click: () => this.act.step(1) } }, this.t('next'), icon('next')))); P.hidden = false; if (was) { P.style.animation = 'none'; void P.offsetWidth; P.style.animation = ''; } this.near(null); }
   // works in other rooms that belong with this one
   links(e) { const l = this.lang; if (!e.rel) return null; return el('section', { class: 'links' }, el('h3', {}, this.t('links')), e.rel.map(r => { const o = this.items[this.ix[r.id]]; return el('button', { type: 'button', on: { click: () => this.act.open(o) } }, thumb(o, this.items, el('i', { class: 'th' })), el('span', {}, el('b', {}, o.t[l]), el('small', {}, r.t[l]))); })); }
@@ -94,9 +100,10 @@ export class UI {
 
   // ---- guided tours
   trail() { return this.c.tours[this.which || 0]; }
-  openTours() { const d = $('more'), l = this.lang; d.replaceChildren(this.head(d, this.t('tours')), el('div', { class: 'body trails' }, this.c.tours.map((t, i) => el('button', { type: 'button', class: 'trail', on: { click: () => { d.close(); this.which = i; this.act.tour(0); } } }, el('span', { class: 'strip' }, [0, 1, 2, 3, 4].map(k => t.stops[Math.floor((k + .3) * t.stops.length / 5)]).map(id => thumb(this.items[this.ix[id]], this.items, el('i', { class: 'th' })))), el('b', {}, t.name[l]), el('small', {}, `${t.about[l]} ${l ? '' : ' '}${t.stops.length}${l ? '' : ' '}${this.t('stops')}`))))); this.show(d); }
-  setTour(i) {
-    if (this.tour === i || (this.tour == null && i == null)) return;
+  openTours() { const d = $('more'), l = this.lang; d.replaceChildren(this.head(d, this.t('tours')), el('div', { class: 'body trails' }, this.c.tours.map((t, i) => el('button', { type: 'button', class: 'trail', on: { click: () => { d.close(); this.act.tour(0, i); } } }, el('span', { class: 'strip' }, [0, 1, 2, 3, 4].map(k => t.stops[Math.floor((k + .3) * t.stops.length / 5)]).map(id => thumb(this.items[this.ix[id]], this.items, el('i', { class: 'th' })))), el('b', {}, t.name[l]), el('small', {}, `${t.about[l]} ${l ? '' : ' '}${t.stops.length}${l ? '' : ' '}${this.t('stops')}`))))); this.show(d); }
+  setTour(i, which = this.which || 0) {
+    if ((this.which || 0) === which && (this.tour === i || (this.tour == null && i == null))) return;
+    this.which = which;
     this.tour = i;
     this.tourBar();
   }

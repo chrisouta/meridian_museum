@@ -82,7 +82,8 @@ async function startMuseum(content, man) {
       };
       const Z = world.zones[e.z];
       const pickedNearby = c === e && world.vis?.has(e.z) && player.mode === 'walk';
-      if (Z.state !== 2 || Z.asleep || (e.z !== player.zone && !pickedNearby)) {
+      // Reuse the room fade for distant or obstructed jumps within one gallery.
+      if (Z.state !== 2 || Z.asleep || (e.z !== player.zone && !pickedNearby) || player.needsTransfer(e)) {
         return trip(e.z, () => { player.goTo(e); player.update(0); show(); });
       }
       cancelTrip();

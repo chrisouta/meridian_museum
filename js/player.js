@@ -18,6 +18,109 @@ export class Player {
   // exact bounds of every scanned object, so small things fill the view
   measure() {
     for (const m of this.w.man.models) { const id = m.id in this.w.man.itemIx ? m.id : m.id.replace(/\d$|-(baluster|beaker)$/, ''); const e = this.w.man.items[this.w.man.itemIx[id]]; if (!e || e.kind === 'garden') continue; const M = new T.Matrix4(); if (m.rot) M.makeRotationFromEuler(new T.Euler(...m.rot, 'XYZ')); else M.makeRotationY(m.ry || 0); if (m.s) M.scale(new V3(m.s, m.s, m.s)); M.setPosition(...m.p); const b = new T.Box3(new V3(...m.q[0]), new V3(...m.q[0]).add(new V3(...m.q[1]))).applyMatrix4(M); e.box = e.box ? e.box.union(b) : b; }
+    this.cameraBounds();
+  }
+
+  // Keep inspection rays inside the gallery. Model boxes include their true height,
+  // so a camera can pass above a low case or under a suspended aircraft.
+  cameraBounds() {
+    const rooms = this.obstacles = new Map();
+    const add = (z, box, e) => {
+      if (!rooms.has(z)) rooms.set(z, []);
+      rooms.get(z).push({ box, e });
+    };
+    for (const e of this.w.man.items) {
+      if (e.box) add(e.z, e.box, e);
+      else if (e.kind === 'screen') {
+        const across = Math.abs(e.n[2]) > .7;
+        // Leave space for the freestanding caption and rail in front of each screen.
+        const size = new V3(across ? e.w : 2, e.h + .2, across ? 2 : e.w);
+        add(e.z, new T.Box3().setFromCenterAndSize(new V3(...e.c), size), e);
+      }
+    }
+    for (const {t,z,a:[x,w,u,v,r]} of this.bounds) {
+      // The long narrow colliders in the wings and cinema are dividing walls.
+      if (t !== 'b' || Math.min(u,v) > .2 || Math.max(u,v) < 1.7) continue;
+      const box = new T.Box3(new V3(-u,0,-v), new V3(u,3.1,v));
+      add(z, box.applyMatrix4(new T.Matrix4().makeRotationY(r).setPosition(x,0,w)));
+    }
+  }
+
+  clearance(z, start, direction, length, own) {
+    for (const {box,e} of this.obstacles?.get(z) || []) {
+      if (e && e === own) continue;
+      const {min, max} = box;
+      if (max.x < start.x - length || min.x > start.x + length ||
+          max.z < start.z - length || min.z > start.z + length) continue;
+      const distance = slab(start, direction, min.x, min.y, min.z, max.x, max.y, max.z);
+      if (distance > .12) length = Math.min(length, Math.max(.12, distance - .24));
+    }
+    return length;
+  }
+
+  crossesDisplay(destination) {
+    const start = this.w.cam.position, distance = destination.distanceTo(start);
+    if (distance <= .12) return false;
+    const direction = destination.clone().sub(start).normalize();
+    return this.clearance(this.zone, start, direction, distance) < distance;
+  }
+
+  needsTransfer(e) {
+    if (this.I?.e === e) return false;
+    const s = this.standAt(e);
+    const eye = new V3(s.x, this.ground(s.x, s.z) + EYE, s.z);
+    return this.w.cam.position.distanceTo(eye) > 3.5 || this.crossesDisplay(eye);
+  }
+
+  sightline(I, target, n) {
+    const e = I.e, room = this.w.man.zones[e.z];
+    const reach = I.d + (I.type === 'flat' ? RISE[e.kind] ?? (e.flat ? .04 : 0) : 0);
+    const p = target.clone().addScaledVector(n, reach);
+    I.fit = 1;
+    if (e.long || e.path || e.ceil || I.near || (I.type === 'flat' && reach < .45)) return p;
+
+    // Shorten the arm along the viewing axis. Clamping x and z independently
+    // used to slide the camera sideways into an adjacent screen or column.
+    let arm = this.clearance(e.z, target, n, reach, e);
+    const [x0,z0,x1,z1] = room.rect;
+    const margin = Math.min(.38, reach * .22);
+    for (const [v,d,min,max] of [[target.x,n.x,x0,x1],[target.z,n.z,z0,z1]]) {
+      if (Math.abs(d) < 1e-6) continue;
+      const limit = ((d > 0 ? max - margin : min + margin) - v) / d;
+      if (limit > 0) arm = Math.min(arm,limit);
+    }
+    // An obstacle behind the work must never push the camera into the work itself.
+    if (I.type === 'orbit') arm = Math.max(arm, Math.min(I.min,reach));
+    p.copy(target).addScaledVector(n, arm);
+    p.x = clamp(p.x,x0 + .085,x1 - .085);
+    p.z = clamp(p.z,z0 + .085,z1 - .085);
+    if (room.circle || e.z === 'W') {
+      const [x,z] = this.confine(p.x,p.z,e.z,-.12);
+      p.x = x; p.z = z;
+    }
+    if (I.type === 'orbit') {
+      const floor = this.ground(p.x,p.z);
+      const high = room.open ? 40 : Math.min(room.h - .35, e.kind === 'colossus' ? 4.6 : 99);
+      const low = e.box && !e.hung && !e.floor ? Math.min(target.y,e.box.min.y + .04) : floor + .25;
+      p.y = clamp(p.y,Math.max(floor + .25,low),Math.max(floor + 1,high));
+      if (e.box && e.box.containsPoint(p)) {
+        // Exit through the nearest available face, including the top of a pedestal piece.
+        let best = Infinity, side, edge;
+        for (const [axis,lo,hi] of [['x',x0+.085,x1-.085],['y',low,high],['z',z0+.085,z1-.085]]) {
+          for (const v of [e.box.min[axis]-.06,e.box.max[axis]+.06]) {
+            const distance = Math.abs(p[axis] - v);
+            if (v >= lo && v <= hi && distance < best) {
+              side = axis; edge = v; best = distance;
+            }
+          }
+        }
+        if (side) p[side] = edge;
+      }
+    }
+    // Widen the field of view when a portrait screen needs more space than
+    // the room allows. Keep the lens bounded on particularly wide works.
+    I.fit = clamp(p.distanceTo(target) / reach, .49, 1);
+    return p;
   }
 
   // ---- floor plan geometry
@@ -127,17 +230,29 @@ export class Player {
     else if (e.curved) { I.type = 'flat'; I.r = new V3(N.z, 0, -N.x); I.up = UP.clone(); I.hw = e.w * .3; I.hh = e.h / 2; I.d = 4.6; I.min = .5; I.max = 6.4; }
     else if (e.flat) { I.type = 'flat'; I.r = new V3(N.z, 0, -N.x); I.up = UP.clone(); I.hw = e.w / 2; I.hh = e.h / 2; I.max = Math.max(1.6, need(e.w, e.h, 1.7)); I.d = need(e.w, e.h); I.min = Math.max(.1, Math.min(.16, e.h * .3)); }
     else { const small = e.kind === 'case'; I.type = 'orbit'; const dp = e.kind === 'skeleton' || e.hung ? Math.max(W, e.box ? e.box.getSize(new V3()).z * .6 : W) : W; I.d = need(dp, H, small ? 1.45 : 1.2) + dp * .5; I.min = Math.max(H, dp) * (small ? .55 : .5) + (small ? .06 : .12); I.max = Math.max(I.d * 1.7, small ? 1.1 : 0); I.a = Math.atan2(N.x, N.z); I.b = e.hung ? -.12 : e.kind === 'colossus' ? .3 : small ? .16 : .06; if (e.kind === 'screen') { I.min = 1.3; I.max = 8; I.d = need(W, H, 1.12); } if (e.floor) { I.d = need(e.w, e.h * .5, 1.1); I.d = clamp(I.d, 5.5, 8); I.min = 1; I.max = 9; I.b = .85; } const o = SIDE[e.id]; if (o) { I.a = o.a ?? I.a; I.b = o.b ?? I.b; I.d *= o.k || 1; } }
+    if (I.type === 'orbit') {
+      I.min = Math.min(I.min,I.d);
+      // A wall-mounted relief or a screen against a wall has no accessible back.
+      const {rect:[x0,z0,x1,z1],circle} = this.w.man.zones[e.z];
+      const back = Math.min(
+        N.x > .7 ? C.x - x0 : N.x < -.7 ? x1 - C.x : Infinity,
+        N.z > .7 ? C.z - z0 : N.z < -.7 ? z1 - C.z : Infinity,
+        circle ? circle - Math.hypot(C.x,C.z) : Infinity);
+      if (back < (e.kind === 'screen' ? 1.05 : .32)) I.front = Math.atan2(N.x,N.z);
+    }
     return I;
   }
   fov0() { return this.w.cam.aspect < .8 ? 58 : 46; }
   pose(I, out = { p: new V3(), q: new T.Quaternion() }) {
     let t = I.c.clone(), n, up = UP;
+    if (I.front != null) I.a = I.front + clamp(wrapA(I.a - I.front), -1.27, 1.27);
     if (I.path) { const g = I.path.find(g => I.u <= g.s + g.w) || I.path.at(-1); n = new V3(...g.n); t.set(...g.c).addScaledVector(new V3(...g.r), I.u - g.s - g.w / 2).addScaledVector(UP, I.v); } else if (I.type === 'flat') { t.addScaledVector(I.r, I.u).addScaledVector(I.up, I.v); n = I.n; up = I.up; } else { n = new V3(Math.sin(I.a) * Math.cos(I.b), Math.sin(I.b), Math.cos(I.a) * Math.cos(I.b)); t.y += I.v; if (I.w) { t.x += Math.cos(I.a) * I.w; t.z -= Math.sin(I.a) * I.w; } }
-    const p = t.clone().addScaledVector(n, I.d + (I.type !== 'flat' ? 0 : RISE[I.e.kind] ?? (I.e.flat ? .04 : 0))); /* close to the picture there is nothing to bump into */ if (I.type === 'flat' && !I.e.long && I.d > .45) { const c = this.confine(p.x, p.z, I.e.z, -.12); p.x = c[0]; p.z = c[1]; } if (I.type === 'orbit' && !(I.near && I.d < .9)) { const z = this.w.man.zones[I.e.z], q = z.rect, c = z.open ? [clamp(p.x, q[0] + .4, q[2] - .4), clamp(p.z, q[1] + .4, q[3] - .4)] : this.confine(p.x, p.z, I.e.z, -.12); p.x = c[0]; p.z = c[1]; const g = this.ground(p.x, p.z); p.y = clamp(p.y, g + .25, Math.max(g + 1, z.open ? 40 : Math.min(z.h - .35, I.e.kind === 'colossus' ? 4.6 : 99))); }
+    const p = this.sightline(I, t, n);
     const M = new T.Matrix4().lookAt(p, t, Math.abs(n.y) > .98 ? I.up || new V3(0, 0, -1) : up); out.q.setFromRotationMatrix(M); out.p.copy(p); this.shift = [this.panel.x, this.panel.y]; return out;
   }
   inspect(e) { this.resetInput(); if (this.mode === 'walk') this.home = { pos: this.pos.clone(), yaw: this.yaw, pitch: this.pitch }; this.I = this.frameFor(e); this.fly(() => this.pose(this.I), this.fov0(), 'inspect', true); }
   reframe() { const I = this.I; if (I && this.mode !== 'walk') { const n = this.frameFor(I.e); I.max = n.max;
+      I.min = n.min;
       if (this.mode === 'fly') this.F.fov = this.fov0();
       else this.fov = this.fov0();
       if (I.home) I.home.d = n.d; if (I.at) this.detail(I.e, I.at); else I.d = n.d; this.moved = 1; } }
@@ -148,7 +263,7 @@ export class Player {
   leave() { if (!this.I) return; this.resetInput(); const e = this.I.e; const s = this.standAt(e); this.pos.set(s.x, this.ground(s.x, s.z), s.z); this.yaw = s.yaw; this.pitch = s.pitch; this.I = null; this.shift = null; this.fly(() => this.walkPose(), 62, 'walk'); this.onLeave(); }
   standAt(e) { const far = e.kind === 'print' || e.kind === 'case' || e.long ? 1.25 : clamp(Math.max(e.h * 1.05, e.w * .8, 1.5), 1.3, 9); let [x, z] = e.stand ? e.stand : [e.c[0] + e.n[0] * far, e.c[2] + e.n[2] * far]; if (e.path) { const u = this.I?.e === e ? this.I.u : e.path[0].w * .25, g = e.path.find(g => u <= g.s + g.w) || e.path[0], k = u - g.s - g.w / 2; x = g.c[0] + g.r[0] * k + g.n[0] * 1.5; z = g.c[2] + g.r[2] * k + g.n[2] * 1.5; [x, z] = this.settle(x, z, e.z); return { x, z, yaw: Math.atan2(g.n[0], g.n[2]), pitch: 0 }; } if (e.film) { x = e.c[0] + .5; z = e.c[2] + 6.2; } if (e.long && !e.ceil) { x = e.c[0] + e.n[0] * 1.1; z = e.c[2] + e.n[2] * 1.1; } if (e.stand && this.bounds.some(c => c.t === 'c' && Math.hypot(c.a[0] - x, c.a[1] - z) < c.a[2] + R)) { const dx = x - e.c[0], dz = z - e.c[2], l = Math.hypot(dx, dz) || 1; x += dx / l * .8; z += dz / l * .8; } [x, z] = this.settle(x, z, e.z); const y = this.ground(x, z) + EYE; const dx = e.c[0] - x, dz = e.c[2] - z; return { x, z, yaw: Math.atan2(-dx, -dz), pitch: clamp(Math.atan2(e.c[1] - y, Math.hypot(dx, dz)), -.9, e.ceil ? 1.2 : .7) }; }
   walkPose(out = { p: new V3(), q: new T.Quaternion() }) { out.p.set(this.pos.x, this.pos.y + this.eye, this.pos.z); out.q.setFromEuler(new T.Euler(this.pitch, this.yaw, 0, 'YXZ')); return out; }
-  fly(to, fov, mode, inspect) { const c = this.w.cam; this.F = { p: c.position.clone(), q: c.quaternion.clone(), f: this.fov, s: inspect ? [0, 0] : (this.shiftNow || [0, 0]), to, fov, t: 0, T: this.reduced ? .01 : clamp(.55 + c.position.distanceTo(to().p) * .09, .6, 1.6), mode }; this.mode = 'fly'; this.moved = 1; }
+  fly(to, fov, mode, inspect) { const c = this.w.cam, end = to().p; this.F = { p: c.position.clone(), q: c.quaternion.clone(), zoom: c.zoom, f: this.fov, s: inspect ? [0, 0] : (this.shiftNow || [0, 0]), to, fov, t: 0, T: this.reduced || this.crossesDisplay(end) ? .01 : clamp(.55 + c.position.distanceTo(end) * .09, .6, 1.6), mode }; this.mode = 'fly'; this.moved = 1; }
   teleport(x, z, yaw, pitch = 0) { [x, z] = this.settle(x, z); this.pos.set(x, this.ground(x, z), z); this.yaw = yaw; this.pitch = pitch; this.vel.set(0, 0, 0); this.mode = 'walk'; this.I = null; this.shift = null; this.F = null; this.moved = 1; }
   goTo(e) { const s = this.standAt(e); this.teleport(s.x, s.z, s.yaw, s.pitch); }
 
@@ -169,9 +284,10 @@ export class Player {
       const g = this.ground(this.pos.x, this.pos.z); if (Math.abs(g - this.pos.y) > 1e-4) { this.pos.y += (g - this.pos.y) * Math.min(1, dt * 14); this.moved = 1; }
       const ft = this.fovT || 62; if (Math.abs(ft - this.fov) > .02) { this.fov += (ft - this.fov) * Math.min(1, dt * 10); this.moved = 1; } if (l && this.fovT && this.fovT < 62) this.fovT = Math.min(62, this.fovT + dt * 40);
       const q = this.walkPose(); c.position.copy(q.p); if (!this.reduced && v > .4) c.position.y += Math.sin(this.step / .78 * Math.PI * 2) * .011; c.quaternion.copy(q.q); this.shiftNow = [0, 0];
-    } else if (this.mode === 'fly') { const F = this.F; F.t = Math.min(1, F.t + dt / F.T); const e = ease(F.t), g = F.to(); c.position.lerpVectors(F.p, g.p, e); c.quaternion.slerpQuaternions(F.q, g.q, e); this.fov = F.f + (F.fov - F.f) * e; const b = this.shift || [0, 0]; this.shiftNow = [F.s[0] + (b[0] - F.s[0]) * e, F.s[1] + (b[1] - F.s[1]) * e]; this.moved = 1; if (F.t >= 1) { this.mode = F.mode; this.fovT = 0; this.F = null; } }
-    else if (this.mode === 'inspect') { const I = this.I; if (this.enabled) { const kx = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0), ky = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0); if (kx) this.drag(-kx * 420 * dt, 0); if (ky) this.zoom(Math.exp(-ky * dt * 1.1)); } const g = this.pose(I), a = this.reduced ? 1 : 1 - Math.exp(-dt * 11); if (c.position.distanceToSquared(g.p) > 1e-9 || 1 - Math.abs(c.quaternion.dot(g.q)) > 1e-9) this.moved = 1; c.position.lerp(g.p, a); c.quaternion.slerp(g.q, a); const b = this.shift || [0, 0]; this.shiftNow = b; }
-    c.near = this.I && this.mode !== 'walk' ? clamp(this.I.d * .22, .003, .06) : .06; /* a coin is looked at from a few centimetres away */ if (Math.abs(c.fov - this.fov) > 1e-3) { c.fov = this.fov; } const [sx, sy] = this.shiftNow || [0, 0]; const W = innerWidth, H = innerHeight; if (Math.abs(sx) + Math.abs(sy) > .001) c.setViewOffset(W, H, sx * W / 2, sy * H / 2, W, H); else if (c.view?.enabled) c.clearViewOffset(); c.updateProjectionMatrix();
+    } else if (this.mode === 'fly') { const F = this.F; F.t = Math.min(1, F.t + dt / F.T); const e = ease(F.t), g = F.to(); c.position.lerpVectors(F.p, g.p, e); c.quaternion.slerpQuaternions(F.q, g.q, e); this.fov = F.f + (F.fov - F.f) * e; c.zoom = F.zoom + ((this.I?.fit || 1) - F.zoom) * e; const b = this.shift || [0, 0]; this.shiftNow = [F.s[0] + (b[0] - F.s[0]) * e, F.s[1] + (b[1] - F.s[1]) * e]; this.moved = 1; if (F.t >= 1) { this.mode = F.mode; this.fovT = 0; this.F = null; } }
+    else if (this.mode === 'inspect') { const I = this.I; if (this.enabled) { const kx = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0), ky = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0); if (kx) this.drag(-kx * 420 * dt, 0); if (ky) this.zoom(Math.exp(-ky * dt * 1.1)); } const g = this.pose(I), a = this.reduced ? 1 : 1 - Math.exp(-dt * 11); if (Math.abs(c.zoom - I.fit) > .0001 || c.position.distanceToSquared(g.p) > 1e-9 || 1 - Math.abs(c.quaternion.dot(g.q)) > 1e-9) this.moved = 1; c.position.lerp(g.p, this.crossesDisplay(g.p) ? 1 : a); c.zoom += (I.fit - c.zoom) * a; c.quaternion.slerp(g.q, a); const b = this.shift || [0, 0]; this.shiftNow = b; }
+    if (this.mode === 'walk') c.zoom = 1;
+    c.near = this.I && this.mode !== 'walk' ? clamp(this.I.d * .18, .003, .09) : .10; /* a coin is looked at from a few centimetres away */ if (Math.abs(c.fov - this.fov) > 1e-3) { c.fov = this.fov; } const [sx, sy] = this.shiftNow || [0, 0]; const W = innerWidth, H = innerHeight; if (Math.abs(sx) + Math.abs(sy) > .001) c.setViewOffset(W, H, sx * W / 2, sy * H / 2, W, H); else if (c.view?.enabled) c.clearViewOffset(); c.updateProjectionMatrix();
     const z = this.zoneAt(c.position.x, c.position.z); if (z !== this.zone) { this.zone = z; this.onZone(z); }
     if (this.hover && this.mode === 'walk') { if (this.moved || this.hover !== this.lastHover) { this.lastHover = this.hover; this.onHover(this.hit(this.hover[0], this.hover[1], 16)); } } else if (document.pointerLockElement === this.dom && this.mode === 'walk') { if (this.moved) this.onHover(this.hit(0, 0, 9), true); }
   }

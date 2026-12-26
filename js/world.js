@@ -23,7 +23,7 @@ export class World {
       D.texture('l/' + id + '_' + f, { mips: false, pri }));
     const made = [];
     return Z.wait = (async () => {
-      const shapes = await D.later(pri, () => D.shapes('g/' + id + '.bin', batches));
+      const shapes = await D.later(pri, () => D.shapes('g/' + id + '.bin', batches, false, Z.z.bytes));
       await Promise.all(light.map(t => t.ready));
       const missing = light.find(t => !t.loaded);
       if (missing) throw new Error('Missing light map ' + missing.name);

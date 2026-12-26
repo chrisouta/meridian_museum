@@ -9,7 +9,10 @@ async function get(path, read = r => r.arrayBuffer()) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30000);
     try {
-      const r = await fetch(new URL(path, BASE), { signal: controller.signal });
+      const r = await fetch(new URL(path, BASE), {
+        signal: controller.signal,
+        cache: path.endsWith('.json') ? 'no-cache' : 'default'
+      });
       if (!r.ok) throw new Error(path + ' ' + r.status);
       return await read(r);
     } catch (e) {
@@ -27,7 +30,16 @@ export const bin = async path => inflate(await raw(path));
 let hand; const asked = new Map(); let ticket = 0;
 const helper = () => { if (hand !== undefined) return hand; try { hand = new Worker(new URL('./decoder.js', import.meta.url), { type: 'module' }); hand.onmessage = ({ data: d }) => { const c = asked.get(d.id); asked.delete(d.id); d.err ? c?.no(new Error(d.err)) : c?.ok(d.out); }; hand.onerror = e => { e.preventDefault?.(); hand = null; for (const c of asked.values()) c.no(new Error('no helper thread')); asked.clear(); }; } catch { hand = null; } return hand; };
 const ask = m => new Promise((ok, no) => { asked.set(++ticket, { ok, no }); hand.postMessage({ id: ticket, ...m }); });
-export async function shapes(path, list, model) { const buf = await raw(path); if (helper()) try { return await ask({ buf, list, model }); } catch (e) { console.warn(e.message); } const u8 = await inflate(buf), out = []; let t = performance.now(); for (const e of list) { out.push(shape(u8, e, model)); if (performance.now() - t > 5) { await new Promise(r => setTimeout(r)); t = performance.now(); } } return out; }
+export async function shapes(path, list, model, expected) {
+  let buf = await raw(path);
+  // A previous Pages release may still be in the HTTP cache. Never send a
+  // mismatched room to the decoder with the new manifest's byte offsets.
+  if (expected && buf.byteLength !== expected) {
+    progress.got -= buf.byteLength;
+    buf = await raw(path + '?size=' + expected);
+    if (buf.byteLength !== expected) throw new Error('Room data out of date: ' + path);
+  }
+  if (helper()) try { return await ask({ buf, list, model }); } catch (e) { console.warn(e.message); } const u8 = await inflate(buf), out = []; let t = performance.now(); for (const e of list) { out.push(shape(u8, e, model)); if (performance.now() - t > 5) { await new Promise(r => setTimeout(r)); t = performance.now(); } } return out; }
 export const json = path => get(path, r => r.json());
 const queue = []; let busy = 0; const pump = () => { while (busy < 6 && queue.length) { const q = queue.shift(); busy++; q.run().then(q.ok, q.no).finally(() => { busy--; pump(); }); } };
 export const later = (pri, run) => new Promise((ok, no) => { let i = queue.length; while (i && queue[i - 1].pri > pri) i--;

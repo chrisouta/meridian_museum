@@ -6,12 +6,12 @@ export class Labels {
   placeholder() { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d'); c.fillStyle = '#f4f2ec'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#b9b7b0'; for (const [y, w, h] of [[16, 62, 6], [32, 104, 3], [40, 98, 3], [48, 100, 3], [56, 70, 3], [72, 104, 2.4], [79, 96, 2.4], [86, 60, 2.4], [100, 104, 2.4], [107, 90, 2.4]]) c.fillRect(12, y, w, h); const t = new T.CanvasTexture(cv); t.flipY = false; t.colorSpace = T.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; return t; }
   bare(k) { return k.startsWith('banner') ? this.cloth : this.blank; }
   hire() { try { if (typeof OffscreenCanvas === 'undefined') return; const h = this.hand = new Worker(new URL('./printer.js', import.meta.url), { type: 'module' }); h.onmessage = ({ data: d }) => { if (d.dead) return this.fire(d.dead); const q = this.asked.get(d.id); this.asked.delete(d.id); d.err ? q?.no(new Error(d.err)) : q?.ok(d.out); }; h.onerror = e => { e.preventDefault?.(); this.fire('no helper thread'); }; // Send only the layout data. The text of a work travels with its print request.
-    const { zones, intro, ui, hours, bx } = this.c;
+    const { zones, intro, ui, hours, bx, gates } = this.c;
     const man = this.w.man;
     this.ix = new Map(this.c.items.map(e => [e.id, e]));
     h.postMessage({
       small: !!gfx.max,
-      content: { zones, intro, ui, hours, bx, items: [] },
+      content: { zones, intro, ui, hours, bx, gates, items: [] },
       man: { zones: man.zones, portals: man.portals, itemIx: man.itemIx,
         items: man.items.map(({ kind, flat, long }) => ({ kind, flat, long })) }
     }); } catch { this.hand = null; } }

@@ -230,11 +230,16 @@ async function startMuseum(content, man) {
   let refit = false, grew = 0, hold = 0, wait = 20000; function pace(ms, now, fed) { if (S.quality !== 'auto' || ms > 400 || fed && ms < 60) return; slow.push(ms); if (slow.length < 60) return; slow.sort((a, b) => a - b); const m = slow[30]; slow = [];
     if (m > 24 && scale > .5) { if (now - grew < 15000) wait = Math.min(wait * 4, 6e5); hold = now + wait; if (m > 34 && world.q.mirror > .3) world.q.mirror = .3; else if (m > 45 && world.q.mirror) { world.q.mirror = 0; G.uMirrorOn.value = 0; } else scale = Math.max(.5, scale * (m > 40 ? .75 : .87)); refit = true; } else if (m < 17.4 && scale < 1 && now > hold) { scale = Math.min(1, scale * 1.15); grew = now; refit = true; } }
 
+  const gates = man.gates || man.site?.gates || [];
+  // ---- a door to another museum opens its page; whoever comes back stands in front of the door again
+  function leave(g) { busy = true; syncInput(); $('veil').classList.add('on'); setTimeout(() => { player.teleport(...g.back); /* the other museum reads where to begin, this one where to go on after the browser's back button */ try { const at = (q, n) => JSON.stringify({ n, at: Date.now(), on: true, x: q[0], z: q[1], yaw: q[2], pitch: q[3] || 0 }); if (g.there) sessionStorage.setItem(BACK, at(g.there, 0)); sessionStorage.setItem(DOOR, at(g.back, 0)); } catch { /* private window */ } location.assign(new URL(g.url, location.href)); }, 450); }
+  addEventListener('pageshow', e => { if (e.persisted && busy) { try { sessionStorage.removeItem(BACK); sessionStorage.removeItem(DOOR); } catch { /* private window */ } cancelTrip(); } });
+
   // ---- frame loop
   let nearAt = 0, ran = false;
   function loop(now) {
     requestAnimationFrame(loop); const dt = Math.min(.1, (now - last) / 1000); const gap = now - last; last = now; if (document.hidden) return; if (refit) { refit = false; resize(); } /* before drawing, as it empties the picture */ world.hurry = busy; const fed = world.feed.q.length ? busy ? world.feed.step(40, 16) : entered ? world.zones[player.zone].state === 2 ? world.feed.step() : world.feed.step(20, 10) : world.feed.step(12, 6) : 0; if (fed) dirty = Math.max(dirty, now + 300); if (!entered) { const t = now / 1000; player.yaw = (innerWidth > 900 ? .26 : 0) + Math.sin(t * .08) * .05; player.moved = 1; }
-    player.update(dt); if (world.cinema.update(world.vis)) { dirty = now + 300; } sound.reel(world.cinema.on && world.cinema.v && !world.cinema.v.paused ? (player.zone === 'F' ? 1 : .25) : 0); if (!entered) player.moved = 1; const open = world.vis && [...world.vis.keys()].some(k => man.zones[k].open) && !player.reduced; if (player.moved) { dirty = now + 700; player.moved = 0; } /* cleared only here: the mouse and fingers set it between two frames */
+    player.update(dt); if (entered && !busy && !modal && player.mode === 'walk') { const p = player.pos, g = gates.find(g => g.z === player.zone && p.x > g.box[0] && p.x < g.box[2] && p.z > g.box[1] && p.z < g.box[3]); if (g) leave(g); } if (world.cinema.update(world.vis)) { dirty = now + 300; } sound.reel(world.cinema.on && world.cinema.v && !world.cinema.v.paused ? (player.zone === 'F' ? 1 : .25) : 0); if (!entered) player.moved = 1; const open = world.vis && [...world.vis.keys()].some(k => man.zones[k].open) && !player.reduced; if (player.moved) { dirty = now + 700; player.moved = 0; } /* cleared only here: the mouse and fingers set it between two frames */
     if (entered) pictures.update(world.cam.position, now);
     if (now > dirty && !open && !world.probeQ.length && !world.probing) {
       // Old rooms still need to release resources when the camera stops moving.
@@ -247,7 +252,7 @@ async function startMuseum(content, man) {
   }
 
   // The browser can lose the graphics card: a driver restart, a laptop waking up. Everything on the card is gone then, so the page starts again and takes the visitor back to where they stood.
-  const BACK = 'meridian-back'; let back = null; try { back = JSON.parse(sessionStorage.getItem(BACK)); sessionStorage.removeItem(BACK); } catch { /* private window */ }
+  const BACK = 'meridian-back', DOOR = 'meridian-door:' + location.pathname; let back = null; try { back = JSON.parse(sessionStorage.getItem(BACK)); sessionStorage.removeItem(BACK); if (!back && performance.getEntriesByType('navigation')[0]?.type === 'back_forward') back = JSON.parse(sessionStorage.getItem(DOOR)); sessionStorage.removeItem(DOOR); } catch { /* private window */ }
   view.addEventListener('webglcontextlost', e => { e.preventDefault(); const n = back && Date.now() - back.at < 30000 ? back.n + 1 : 1; if (n > 3) return failed(new Error('WebGL context lost repeatedly'), content.ui.fail); /* it keeps happening */ try { sessionStorage.setItem(BACK, JSON.stringify({ n, at: Date.now(), on: entered, x: player?.pos.x, z: player?.pos.z, yaw: player?.yaw, pitch: player?.pitch })); } catch { if (!entered) return failed(new Error('WebGL context lost'), content.ui.fail); } if (entered) ui.hint('WebGL', 4000); setTimeout(() => location.reload(), entered ? 600 : 50); });
 
   try {

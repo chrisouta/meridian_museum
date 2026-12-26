@@ -60,7 +60,7 @@ export class Player {
       const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; p.move = Math.max(p.move, Math.hypot(p.x - p.x0, p.y - p.y0)); this.moved = 1;
       if (p.stick) { const r = 56, a = p.x - p.x0, b = p.y - p.y0, l = Math.max(r, Math.hypot(a, b)); this.stick = { x: a / l, y: b / l, on: p }; return; }
       if (ptr.size === 2 && this.mode === 'inspect') { const [a, b] = [...ptr.values()], l = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) this.zoom(pinch / l); pinch = l; return; }
-      if (p.move < 4) return; if (this.mode === 'inspect') this.drag(dx, dy); else this.turn(-dx * .0042, -dy * .0042);
+      if (p.move < 4) return; if (this.hover) { this.hover = null; this.onHover(null); } /* no name tag while turning */ if (this.mode === 'inspect') this.drag(dx, dy); else this.turn(-dx * .0042, -dy * .0042);
     });
     const up = e => { const p = ptr.get(e.pointerId); if (!p) return; ptr.delete(e.pointerId); pinch = 0; if (p.stick) this.stick = { x: 0, y: 0 }; if (e.type === 'pointerup' && p.move < 7 && performance.now() - p.t < 500) this.pick(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); };
     d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up); d.addEventListener('pointerleave', () => { this.hover = null; });

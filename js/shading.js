@@ -136,6 +136,9 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
 #ifdef MIRROR
     if (uMirrorOn > .5 && Ng.y > .9 && abs(vW.y) < .03) { vec4 m = uMirrorM * vec4(vW, 1.); vec2 u = m.xy / m.w + (N.xz - Ng.xz) * .10; float f = smoothstep(.0, .04, min(min(u.x, u.y), min(1. - u.x, 1. - u.y))); vec4 M = textureLod(uMirror, clamp(u, .002, .998), clamp(sqrt(rough) * 6.2 - .6, 0., 6.)); L = mix(L, M.rgb, f * step(.0, m.w)); oc = mix(oc, 1., .75 * f); F *= mix(.42, 1.25, uM.w); }
 #endif
+#ifdef OUTDOOR
+    if (Ng.y > .9 && uM.w > .01 && uM.w < .35) F *= .35; // weathered paving does not mirror the sky as a polished floor would
+#endif
 #ifdef PRINT
     F *= .08; // matt paper: a sheen would grey the ink
 #endif

@@ -166,7 +166,7 @@ export class Player {
     for (const s of this.shapes) if (s.t === 'd' && x >= s.a[0] && x <= s.a[2] && z >= s.a[1] && z <= s.a[3]) { const p = this.doors[s.z]; if (!p) continue; const k = p.ax === 'z' ? 1 : 0, pl = p.q[0][k ? 2 : 0], v = k ? z : x; const ra = this.w.man.zones[p.a].rect, ca = k ? (ra[1] + ra[3]) / 2 : (ra[0] + ra[2]) / 2; return (v < pl) === (ca < pl) ? p.a : p.b; }
     let best = 'P', bd = 1e9; for (const s of this.shapes) { if (s.t === 'd') continue; const p = this.nearest(s, x, z, -R), d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd - 1e-9) { bd = d; best = s.z; if (!d) break; } } return best;
   }
-  ground(x, z) { if (z < 21.4 && Math.abs(x) < 16 || z < 9.3) return 0; if (Math.abs(x) < 16) return -1.5 * clamp((z - 28) / 3.5, 0, 1); return -1.5; }
+  ground(x, z) { if (z < 21.4 && Math.abs(x) < 16 || z < 9.3) return 0; if (Math.abs(x) < 16) return -1.5 * clamp((z - 28) / 3.5, 0, 1); return this.zoneAt(x, z) === 'P' ? -1.5 : 0; /* rooms beside the entrance reach farther south than the front steps begin */ }
 
   // ---- input
   bind() {

@@ -1,10 +1,10 @@
 # The Meridian
 
-A museum of the world to walk through in the browser: 209 famous works of art, nature and science in 16 rooms, and twelve doors into twelve larger museums, each about one subject. Labels in English, Japanese and Chinese.
+A museum of the world to walk through in the browser: 209 famous works of art, nature and science in 16 rooms, and thirteen doors into thirteen larger museums, each about one subject. Labels in English, Japanese and Chinese.
 
 **Visit: https://chrisouta.github.io/meridian_museum/**
 
-Together the thirteen houses show more than 13,000 real things. Every work has its place in only one of them. The catalogue of every house also searches the others.
+Together the fourteen houses show more than 14,000 real things. Every work has its place in only one of them. The catalogue of every house also searches the others.
 
 | Museum | What it shows |
 |---|---|
@@ -16,7 +16,8 @@ Together the thirteen houses show more than 13,000 real things. Every work has i
 | [Space and Flight](https://chrisouta.github.io/meridian_space/) | aircraft, rockets, capsules, planets and stars |
 | [Painting](https://chrisouta.github.io/meridian_painting/) | seven centuries of pictures, from gold grounds to 1930 |
 | [Works on Paper](https://chrisouta.github.io/meridian_paper/) | prints, drawings, maps, photographs, posters |
-| [Craft](https://chrisouta.github.io/meridian_craft/) | glass, silver, furniture, dress, instruments, sculpture |
+| [Craft](https://chrisouta.github.io/meridian_craft/) | glass, silver, furniture, dress, tapestries, sculpture |
+| [Music](https://chrisouta.github.io/meridian_music/) | instruments from all over the world, musicians in pictures, more than 200 works to hear |
 | [The Ancient World](https://chrisouta.github.io/meridian_ancient/) | Egypt, Mesopotamia, Persia, Greece, the Etruscans, Rome |
 | [East Asia](https://chrisouta.github.io/meridian_eastasia/) | China, Korea and Japan |
 | [South Asia and Islam](https://chrisouta.github.io/meridian_southasia/) | from Córdoba to Java |

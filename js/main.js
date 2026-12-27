@@ -65,6 +65,7 @@ async function startMuseum(content, man) {
     busy(b) { modal = b; syncInput(); },
     kind: id => { const e = man.items[man.itemIx[id]]; return e.flat || e.long ? 'flat' : 'orbit'; },
     film: () => world.cinema?.now,
+    hear: (id, done) => { const e = man.items[man.itemIx[id]]; if (e && done) sound.play(content.sounds[id].f, e.c, done); else sound.hush(); },
     set(k, v) { S[k] = v; save(); if (k === 'sound') { sound.set(v); if (v) sound.start(); } if (k === 'look') player.look = v; if (k === 'quality') { tune(); resize(); } touch(); },
     async open(c, stop = null, which) {
       const e = man.items[man.itemIx[c?.id]];
@@ -246,7 +247,7 @@ async function startMuseum(content, man) {
   let nearAt = 0, ran = false;
   function loop(now) {
     requestAnimationFrame(loop); const dt = Math.min(.1, (now - last) / 1000); const gap = now - last; last = now; if (document.hidden) return; if (refit) { refit = false; resize(); } /* before drawing, as it empties the picture */ world.hurry = busy; const fed = world.feed.q.length ? busy ? world.feed.step(40, 16) : entered ? world.zones[player.zone].state === 2 ? world.feed.step() : world.feed.step(20, 10) : world.feed.step(12, 6) : 0; if (fed) dirty = Math.max(dirty, now + 300); if (!entered) { const t = now / 1000; player.yaw = (innerWidth > 900 ? .26 : 0) + Math.sin(t * .08) * .05; player.moved = 1; }
-    player.update(dt); if (entered && !busy && !modal && player.mode === 'walk') { const p = player.pos, g = gates.find(g => g.z === player.zone && p.x > g.box[0] && p.x < g.box[2] && p.z > g.box[1] && p.z < g.box[3]); if (g !== atDoor) { atDoor = g; if (g) leave(g); } } if (world.cinema.update(world.vis)) { dirty = now + 300; } sound.reel(world.cinema.on && world.cinema.v && !world.cinema.v.paused ? (player.zone === 'F' ? 1 : .25) : 0); if (!entered) player.moved = 1; const open = world.vis && [...world.vis.keys()].some(k => man.zones[k].open) && !player.reduced; if (player.moved) { dirty = now + 700; player.moved = 0; } /* cleared only here: the mouse and fingers set it between two frames */
+    player.update(dt); if (entered && !busy && !modal && player.mode === 'walk') { const p = player.pos, g = gates.find(g => g.z === player.zone && p.x > g.box[0] && p.x < g.box[2] && p.z > g.box[1] && p.z < g.box[3]); if (g !== atDoor) { atDoor = g; if (g) leave(g); } } if (world.cinema.update(world.vis)) { dirty = now + 300; } sound.hear(player.pos, player.yaw); sound.reel(world.cinema.on && world.cinema.v && !world.cinema.v.paused ? (player.zone === 'F' ? 1 : .25) : 0); if (!entered) player.moved = 1; const open = world.vis && [...world.vis.keys()].some(k => man.zones[k].open) && !player.reduced; if (player.moved) { dirty = now + 700; player.moved = 0; } /* cleared only here: the mouse and fingers set it between two frames */
     if (entered) pictures.update(world.cam.position, now);
     if (now > dirty && !open && !world.probeQ.length && !world.probing) {
       // Old rooms still need to release resources when the camera stops moving.
@@ -287,7 +288,7 @@ async function startMuseum(content, man) {
         if (doorway === id && !ui.open && !busy) ui.hint(ui.t('gone'));
       }).finally(() => { if (doorway === id) doorway = null; });
     };
-    world.setNight(0); player.onZone = z => { ui.zone(z); sound.room(z); }; player.onStep = (z, r) => sound.step(z, r); player.onPick = e => { if (e) act.open(e); }; player.onHover = (h, aim) => { view.classList.toggle('over', !!h); $('aim').style.background = aim && h ? 'var(--blue)' : ''; if (aim) return; h && player.hover ? ui.tip(h.e, (player.hover[0] + 1) / 2 * innerWidth, (1 - player.hover[1]) / 2 * innerHeight) : ui.tip(null); };
+    sound.places = content.places; sound.place(player.zone); world.setNight(0); player.onZone = z => { ui.zone(z); sound.room(z); }; player.onStep = (z, r) => sound.step(z, r); player.onPick = e => { if (e) act.open(e); }; player.onHover = (h, aim) => { view.classList.toggle('over', !!h); $('aim').style.background = aim && h ? 'var(--blue)' : ''; if (aim) return; h && player.hover ? ui.tip(h.e, (player.hover[0] + 1) / 2 * innerWidth, (1 - player.hover[1]) / 2 * innerHeight) : ui.tip(null); };
     requestAnimationFrame(loop); await frames(4); $('start').classList.add('live'); ui.loading(1); ui.enterState(true); world.feed.live = true; world.prime(() => entered).catch(console.warn); rest();
     $('enter').addEventListener('click', enter); if (query.has('enter') || back?.on) { enter(); if (back?.on && !ui.open && !/^#item-/.test(location.hash)) { const z = player.zoneAt(back.x, back.z); trip(z, () => { player.teleport(back.x, back.z, back.yaw, back.pitch); player.update(0); }); } }
   } catch (e) { D.progress.on = () => {}; failed(e, /webgl/i.test(e.message) && content.ui.fail); return; }

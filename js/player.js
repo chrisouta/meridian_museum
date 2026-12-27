@@ -2,7 +2,7 @@
 import * as T from '../vendor/three.js';
 const V3 = T.Vector3, EYE = 1.62, R = .3, UP = new V3(0, 1, 0);
 // works that look best from a particular side: a = compass angle, b = height angle, k = distance factor
-const SIDE = { 'bell-x1': { a: -1.75, b: -.2, k: .9 }, chandra: { a: 2.2, b: -.25, k: .62 }, discovery: { a: -.5, b: -.16, k: .85 }, 'wright-flyer': { a: .5, b: -.1, k: .85 }, hotei: { k: 1.15, b: .12 }, columbia: { a: -.5, b: .1 }, triceratops: { a: 1.0, b: .1 }, mammoth: { a: .45 } };
+const SIDE = { m316611: { a: -1.98, b: .1 }, 'bell-x1': { a: -1.75, b: -.2, k: .9 }, chandra: { a: 2.2, b: -.25, k: .62 }, discovery: { a: -.5, b: -.16, k: .85 }, 'wright-flyer': { a: .5, b: -.1, k: .85 }, hotei: { k: 1.15, b: .12 }, columbia: { a: -.5, b: .1 }, triceratops: { a: 1.0, b: .1 }, mammoth: { a: .45 } };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
 

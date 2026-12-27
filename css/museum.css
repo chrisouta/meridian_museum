@@ -23,6 +23,7 @@ a { color: var(--blue); }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; cursor: grab; }
 #view:active { cursor: grabbing; } #view.over { cursor: pointer; }
 #veil { position: fixed; inset: 0; background: #0f1013; opacity: 0; pointer-events: none; transition: opacity .28s; } #veil.on { opacity: 1; }
+#note { position: fixed; left: 50%; bottom: 12%; margin: 0; padding: 10px 20px 11px; max-width: 80vw; background: var(--paper); font-size: 17px; line-height: 1.4; box-shadow: 0 2px 16px rgb(0 0 0 / .3); transform: translateX(-50%); opacity: 0; pointer-events: none; transition: opacity .25s; } #note.on { opacity: 1; }
 #aim { position: fixed; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(0 0 0 / .55); pointer-events: none; }
 #stick { position: fixed; width: 112px; height: 112px; margin: -56px; border-radius: 50%; border: 2px solid rgb(255 255 255 / .75); background: rgb(0 0 0 / .16); pointer-events: none; } #stick i { position: absolute; left: 34px; top: 34px; width: 40px; height: 40px; border-radius: 50%; background: rgb(255 255 255 / .85); }
 #tip { position: fixed; max-width: 280px; padding: 5px 11px 6px; background: var(--paper); font-size: 14px; line-height: 1.35; pointer-events: none; box-shadow: 0 2px 12px rgb(0 0 0 / .25); transform: translate(16px, 18px); }

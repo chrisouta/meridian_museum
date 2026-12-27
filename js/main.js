@@ -7,7 +7,7 @@ if (!['auto', 'low', 'high'].includes(S.quality)) S.quality = 'auto';
 const seen = new Set(S.seen);
 if (!Number.isInteger(S.lang) || !LANG[S.lang]) { const n = (navigator.languages || [navigator.language]).map(x => x.slice(0, 2)).find(x => ['en', 'ja', 'zh'].includes(x)); S.lang = Math.max(0, ['en', 'ja', 'zh'].indexOf(n)); }
 const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820; const query = new URLSearchParams(location.search);
-const START = { P: [0, 63, 0, .05], V: [0, 20, 0], R: [0, 9.2, 0, .12], A: [-15, 0, Math.PI / 2], X: [-38, -10.6, 0], C: [-25, -25.6, 0], J: [-39, -40.6, 0], E1: [15, 0, -Math.PI / 2], E2: [31.2, 0, -Math.PI / 2], I: [38, -10.6, 0], W: [32, -26, 0], M: [32, -41.6, 0], N: [0, -57, 0], G: [0, -15.6, 0], T: [-47.8, 0, Math.PI / 2], H: [-32.8, -71, Math.PI / 2], S: [35.9, -56.9, 0], F: [47.8, -45, -Math.PI / 2] };
+const START = { P: [0, 63, 0, .05], V: [0, 20, 0], R: [0, 9.2, 0, .12], A: [-15, 0, Math.PI / 2], X: [-38, -10.6, 0], C: [-25, -25.6, 0], J: [-39, -40.6, 0], E1: [15, 0, -Math.PI / 2], E2: [31.2, 0, -Math.PI / 2], I: [38, -10.6, 0], W: [32, -26, 0], M: [32, -41.6, 0], N: [0, -57, 0], G: [0, -15.6, 0], H: [-32.8, -71, Math.PI / 2], S: [35.9, -56.9, 0] };
 // Even when the catalogue is unavailable, leave a working language selector and a way back in.
 function failed(error, webgl) {
   console.error(error);
@@ -140,7 +140,8 @@ async function startMuseum(content, man) {
       const i = ui.seq.findIndex(e => e.id === ui.open);
       return act.open(ui.seq[(i + delta + ui.seq.length) % ui.seq.length]);
     },
-    look(e, d) { player.detail(player.I?.e.id === e.id ? player.I.e : e, d); touch(); } };
+    look(e, d) { player.detail(player.I?.e.id === e.id ? player.I.e : e, d); touch(); },
+    visit: url => visit(url) };
   ui = new UI(content, S.lang, act); const touch = () => { dirty = performance.now() + 500; };
   const hash = h => { try { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch { /* embedded */ } };
   const frames = n => new Promise(r => { const f = () => { dirty = performance.now() + 200; n-- > 0 ? requestAnimationFrame(f) : r(); }; f(); }); const snap = () => { world.adapt = undefined; touch(); };
@@ -233,7 +234,12 @@ async function startMuseum(content, man) {
   const gates = man.gates || man.site?.gates || []; let atDoor = null;
   const SOON = ['This museum opens soon.', 'この館はまもなく開館します。', '本馆即将开放。']; function note(t) { let n = $('note'); if (!n) { n = document.createElement('p'); n.id = 'note'; n.setAttribute('role', 'status'); document.body.append(n); } n.lang = LANG[S.lang]; n.textContent = t; n.classList.add('on'); clearTimeout(note.t); note.t = setTimeout(() => n.classList.remove('on'), 4000); }
   // ---- a door to another museum opens its page; whoever comes back stands in front of the door again
-  async function leave(g) { busy = true; syncInput(); /* a museum that is not online yet keeps its door shut */ let open = true; try { open = (await fetch(new URL(g.url, location.href), { method: 'HEAD' })).status !== 404; } catch { /* no network: the browser says so itself */ } if (!open) { busy = false; syncInput(); note(SOON[S.lang]); return; } $('veil').classList.add('on'); setTimeout(() => { player.teleport(...g.back); /* the other museum reads where to begin, this one where to go on after the browser's back button */ try { const at = (q, n) => JSON.stringify({ n, at: Date.now(), on: true, x: q[0], z: q[1], yaw: q[2], pitch: q[3] || 0 }); if (g.there) sessionStorage.setItem(BACK, at(g.there, 0)); sessionStorage.setItem(DOOR, at(g.back, 0)); } catch { /* private window */ } location.assign(new URL(g.url, location.href)); }, 450); }
+  const online = async url => { try { return (await fetch(new URL(url, location.href), { method: 'HEAD' })).status !== 404; } catch { return true; /* no network: the browser says so itself */ } };
+  async function visit(url) { if (await online(url)) location.assign(new URL(url, location.href)); else note(SOON[S.lang]); }
+  // an address of a work that now lives in another museum leads there
+  async function elsewhere(id) { const A = await ui.others(), M = content.museums, [mu, to] = (A?.a?.[id] || '').split(':'), w = mu ? [M.findIndex(m => m.id === mu), to || id] : A?.w.find(w => w[1] === id && M[w[0]] && !M[w[0]].here); if (w && M[w[0]] && await online(M[w[0]].url)) location.replace(new URL(M[w[0]].url + '?enter#item-' + w[1], location.href)); }
+  { const m = /^#item-([a-z0-9-]+)$/.exec(location.hash); if (m && !Object.hasOwn(man.itemIx, m[1])) elsewhere(m[1]); }
+  async function leave(g) { busy = true; syncInput(); /* a museum that is not online yet keeps its door shut */ if (!await online(g.url)) { busy = false; syncInput(); note(SOON[S.lang]); return; } $('veil').classList.add('on'); setTimeout(() => { player.teleport(...g.back); /* the other museum reads where to begin, this one where to go on after the browser's back button */ try { const at = (q, n) => JSON.stringify({ n, at: Date.now(), on: true, x: q[0], z: q[1], yaw: q[2], pitch: q[3] || 0 }); if (g.there) sessionStorage.setItem(BACK, at(g.there, 0)); sessionStorage.setItem(DOOR, at(g.back, 0)); } catch { /* private window */ } location.assign(new URL(g.url, location.href)); }, 450); }
   addEventListener('pageshow', e => { if (e.persisted && busy) { try { sessionStorage.removeItem(BACK); sessionStorage.removeItem(DOOR); } catch { /* private window */ } cancelTrip(); } });
 
   // ---- frame loop
@@ -288,7 +294,7 @@ async function startMuseum(content, man) {
 
   function enter() {
     if (entered) return; entered = true; $('start').classList.add('gone'); setTimeout(() => { if ($('start').classList.contains('gone')) $('start').hidden = true; }, 900); document.body.classList.remove('starting'); $('bar').hidden = false; player.enabled = true; player.yaw = 0; if (S.sound) sound.start(); view.focus({ preventScroll: true }); ui.zone(player.zone); const m = /^#item-([a-z0-9-]+)$/.exec(location.hash); if (m && Object.hasOwn(man.itemIx, m[1])) act.open({ id: m[1] }); else ui.hint(ui.t(phone ? 'touch' : 'desk'), 9000); touch(); }
-  addEventListener('hashchange', () => { const m = /^#item-([a-z0-9-]+)$/.exec(location.hash); if (!entered) return; if (m && Object.hasOwn(man.itemIx, m[1])) act.open({ id: m[1] }); else act.close(); });
+  addEventListener('hashchange', () => { const m = /^#item-([a-z0-9-]+)$/.exec(location.hash); if (!entered) return; if (m && Object.hasOwn(man.itemIx, m[1])) act.open({ id: m[1] }); else { act.close(); if (m) elsewhere(m[1]); } });
   addEventListener('keydown', e => { if (!entered || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || /INPUT|SELECT/.test(e.target.tagName)) return; const k = e.key.toLowerCase(); if (e.key === 'Escape' && (ui.open || busy)) act.close(); else if (busy || e.repeat) return; else if ((e.key === 'Enter' || e.key === ' ') && e.target === view && ui.nearItem && !ui.open) { e.preventDefault(); act.open(ui.nearItem); } else if (k === 'm') ui.openMap(); else if (k === 'c') ui.openList(); else if (k === 'n') act.night(); else if (k === 't') ui.tour == null ? ui.openTours() : act.tour(null); else if (k === 'f' && player.mode === 'walk') { if (document.pointerLockElement) document.exitPointerLock(); else view.requestPointerLock?.()?.catch?.(() => {}); } else if (ui.open && k === '.') act.step(1); });
   document.addEventListener('pointerlockchange', () => { const on = document.pointerLockElement === view; $('aim').hidden = !on; ui.tip(null); }); addEventListener('pagehide', () => speech.stop()); document.addEventListener('visibilitychange', () => { last = performance.now(); touch(); });
 }

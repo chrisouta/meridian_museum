@@ -3,7 +3,7 @@
 import * as T from '../vendor/three.js'; import { WHITE, FLAT, LIT, UP, BLACK } from './data.js';
 const blackCube = (() => { const c = new T.CubeTexture(); return c; })();
 export const G = { // shared uniforms
-  uK: { value: new T.Vector2(1, 1) }, uExp: { value: 1 }, uOut: { value: 1 }, uTime: { value: 0 }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunE: { value: new T.Vector3(44, 39.5, 32) }, uShadow: { value: BLACK }, uShadowM: { value: new T.Matrix4() }, uShadowPx: { value: 1 / 4096 }, uMirror: { value: BLACK }, uMirrorM: { value: new T.Matrix4() }, uMirrorOn: { value: 0 }, uClipY: { value: -1e4 }, uEnvOn: { value: 1 }, uEye: { value: new T.Vector3() }, uNight: { value: 0 }, uSkyTex: { value: BLACK }, uSkyRot: { value: 0 }, uRes: { value: new T.Vector2(1, 1) }, uWB: { value: new T.Vector3(.8, 1, 1.32) } };
+  uK: { value: new T.Vector2(1, 1) }, uExp: { value: 1 }, uOut: { value: 1 }, uTime: { value: 0 }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunE: { value: new T.Vector3(44, 39.5, 32) }, uShadow: { value: BLACK }, uShadowM: { value: new T.Matrix4() }, uShadowPx: { value: 1 / 4096 }, uShadowB: { value: BLACK }, uShadowMB: { value: new T.Matrix4() }, uHaze: { value: 1 / 640000 }, uShadowPxB: { value: 0 }, uCut: { value: new T.Vector4(9, 9, 9, 9) }, uCutZ: { value: -1e4 }, uVi: { value: new T.Matrix3() }, uMirror: { value: BLACK }, uMirrorM: { value: new T.Matrix4() }, uMirrorOn: { value: 0 }, uClipY: { value: -1e4 }, uEnvOn: { value: 1 }, uEye: { value: new T.Vector3() }, uNight: { value: 0 }, uSkyTex: { value: BLACK }, uSkyRot: { value: 0 }, uRes: { value: new T.Vector2(1, 1) }, uWB: { value: new T.Vector3(.8, 1, 1.32) } };
 const VERT = /* glsl */`
 precision highp float; precision highp int;
 in vec4 position; in vec4 normal; in vec2 uv;
@@ -33,6 +33,17 @@ uniform float uExp, uOut, uG;
 vec3 neutral(vec3 c) { float x = min(c.r, min(c.g, c.b)); float o = x < .08 ? x - 6.25 * x * x : .04; c -= o; float p = max(c.r, max(c.g, c.b)); const float s = .56; if (p < s) return c; const float d = 1. - s; float n = 1. - d * d / (p + d - s); c *= n / p; float g = 1. - 1. / (.12 * (p - n) + 1.); return mix(c, vec3(n), g); }
 vec3 oetf(vec3 c) { return mix(1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, c * 12.92, step(c, vec3(.0031308))); }
 vec4 finish(vec3 c, float a) { if (uOut < .5) { if (!(c.r + c.g + c.b < 1e4)) c = vec3(0.); return vec4(min(c, vec3(90.)), a); } c = oetf(clamp(neutral(c * uG * uExp), 0., 1.)); float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); return vec4(c + (n - .5) / 255., a); }`;
+// ---- outdoors. Two shadow maps of the sun: a sharp one round the visitor and one over the whole valley; and the haze of the distance. `land` cuts away what would stand inside the house behind its open door
+export const SUNS = /* glsl */`
+uniform sampler2D uShadow, uShadowB; uniform mat4 uShadowM, uShadowMB; uniform float uShadowPx, uShadowPxB;
+float sunlit(vec3 p, vec3 N, int n, float wide) { vec3 q = (uShadowM * vec4(p + N * .05, 1.)).xyz * .5 + .5; bool nr = q.x > .004 && q.y > .004 && q.x < .996 && q.y < .996 && q.z > 0. && q.z < 1.; float b = .00045, k = 1.9 * uShadowPx;
+  if (!nr) { if (uShadowPxB == 0.) return 1.; q = (uShadowMB * vec4(p + N * .25, 1.)).xyz * .5 + .5; if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) return 1.; b = .0009; k = 1.6 * uShadowPxB; }
+  float r = 0., a = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))) * 6.283; mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a)); for (int i = 0; i < n; i++) { float w = float(i) * 2.399963; vec2 d = q.xy + R * vec2(cos(w), sin(w)) * sqrt((float(i) + .5) / float(n)) * k * wide; r += step(q.z - b, nr ? textureLod(uShadow, d, 0.).r : textureLod(uShadowB, d, 0.).r); } return r / float(n); }`;
+export const AIR = /* glsl */`
+uniform float uHaze; vec3 air(vec3 c, vec3 p) { float d = length(p - uEye); return mix(c, mix(vec3(.050, .047, .066), vec3(2.6, 3.0, 3.6), uK.x), 1. - exp(-d * d * uHaze)); }`;
+export const RECT = /* glsl */`
+uniform vec4 uRect, uCut; uniform float uCutZ, uClipY; uniform vec2 uRes;
+bool away(vec3 w) { if (w.y < uClipY) return true; if (uOut < .5) return false; vec2 s = gl_FragCoord.xy / uRes * 2. - 1.; return s.x < uRect.x || s.y < uRect.y || s.x > uRect.z || s.y > uRect.w || w.z < uCutZ && s.x > uCut.x && s.y > uCut.y && s.x < uCut.z && s.y < uCut.w; }`;
 export const SKY = /* glsl */`
 uniform sampler2D uSkyTex; uniform float uSkyRot, uNight; 
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -49,8 +60,8 @@ in vec4 vA; in vec4 vB; in float vZ;
 #ifdef VCOL
 in vec3 vCol;
 #endif
-uniform sampler2D uMap, uNrm, uMirror, uShadow; uniform samplerCube uEnv; uniform mat4 uMirrorM, uShadowM; uniform vec2 uK, uR; uniform vec3 uTint, uEye, uSun, uSunE, uBoxA, uBoxB, uBoxC; uniform vec4 uM; /* rough, metal, normal scale, reflectivity */
-uniform vec2 uRes; uniform vec4 uRect; uniform vec3 uWB; uniform float uTime, uMirrorOn, uClipY, uEnvOn, uEnvE, uEnvMip, uShadowPx, uGrey, uGlow;
+uniform sampler2D uMap, uNrm, uMirror; uniform samplerCube uEnv; uniform mat4 uMirrorM; uniform vec2 uK, uR; uniform vec3 uTint, uEye, uSun, uSunE, uBoxA, uBoxB, uBoxC; uniform vec4 uM; /* rough, metal, normal scale, reflectivity */
+uniform vec2 uRes; uniform vec4 uRect; uniform vec3 uWB; uniform float uTime, uMirrorOn, uClipY, uEnvOn, uEnvE, uEnvMip, uGrey, uGlow;
 ${OUT}
 #ifdef WATER
 ${SKY}
@@ -62,7 +73,11 @@ float noise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f)
 float fbm(vec3 p) { return noise(p) * .5 + noise(p * 2.03 + 3.1) * .27 + noise(p * 4.1 + 7.7) * .15 + noise(p * 8.3) * .08; }
 vec3 bend(vec3 N, vec2 n) { vec3 q0 = dFdx(vW), q1 = dFdy(vW); vec2 s0 = dFdx(vU), s1 = dFdy(vU); vec3 a = cross(q1, N), b = cross(N, q0); vec3 t = a * s0.x + b * s1.x, u = a * s0.y + b * s1.y; float m = max(dot(t, t), dot(u, u)); float k = m == 0. ? 0. : inversesqrt(m); return normalize(t * (n.x * k) + u * (n.y * k) + N); }
 #ifdef OUTDOOR
-float shadow(vec3 p, vec3 N) { vec4 s = uShadowM * vec4(p + N * .05, 1.); vec3 q = s.xyz * .5 + .5; if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) return 1.; float r = 0.; float a = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))) * 6.283; mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a)); for (int i = 0; i < 8; i++) { float t = (float(i) + .5) / 8.; float w = float(i) * 2.399963; vec2 d = R * vec2(cos(w), sin(w)) * sqrt(t) * 1.9 * uShadowPx; r += step(q.z - .00045, textureLod(uShadow, q.xy + d, 0.).r); } return r / 8.; }
+${SUNS}
+${AIR}
+#ifdef TURNED
+uniform mat3 uRot;
+#endif
 #endif
 vec3 envAt(vec3 R, float rough) { vec3 d = R;
 #ifdef BOXED
@@ -81,6 +96,9 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
   vec3 d3 = texture(uLd, vL).rgb, e3 = texture(uLe, vL).rgb, dv = texture(uLn, vL).rgb * 2. - 1.;
 #else
   vec3 d3 = vA.rgb, e3 = vB.rgb, dv = vec3(vA.a * 2. - 1., vB.a * 2. - 1., vZ);
+#endif
+#ifdef TURNED
+  dv = uRot * dv; // a neighbour's house: its light was worked out in its own directions
 #endif
   vec3 E = d3 * d3 * uR.x * uK.x + e3 * e3 * uR.y * uK.y * uWB; float k = clamp(length(dv), 0., 1.); vec3 Ld = k > .02 ? dv / max(length(dv), 1e-4) : N;
   float rough = uM.x, metal = uM.y; vec3 alb = uTint; float cavity = 0.;
@@ -120,7 +138,7 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
   float nv = clamp(dot(N, V), 1e-3, 1.); vec3 F0 = mix(vec3(.04), alb, metal); vec3 dif = alb * (1. - metal);
   float rel = mix(1., clamp(dot(N, Ld) * .5 + .5, 0., 1.) / max(dot(Ng, Ld) * .5 + .5, .3), k); rel = mix(rel, clamp(dot(N, Ld), 0., 1.) / max(dot(Ng, Ld), .35), k * .6); vec3 Ei = E * clamp(rel, 0., 1.9); vec3 Es = vec3(0.);
 #ifdef OUTDOOR
-  { float c = dot(N, uSun); if (c > 0. && uK.x > .001 && dot(Ng, uSun) > 0.) { float s = shadow(vW, Ng); Es = uSunE * (c * s * uK.x); vec3 H = normalize(V + uSun); float a = max(rough * rough, .01), nh = max(dot(N, H), 0.), q = nh * nh * (a * a - 1.) + 1.; vec3 F = F0 + (1. - F0) * pow(1. - max(dot(H, V), 0.), 5.); dif += min(a * a / (PI * q * q) * .25 / max(c * nv, .12) , 60.) * F * PI * step(.001, s); } }
+  { float c = dot(N, uSun); if (c > 0. && uK.x > .001 && dot(Ng, uSun) > 0.) { float s = sunlit(vW, Ng, 8, 1.); Es = uSunE * (c * s * uK.x); vec3 H = normalize(V + uSun); float a = max(rough * rough, .01), nh = max(dot(N, H), 0.), q = nh * nh * (a * a - 1.) + 1.; vec3 F = F0 + (1. - F0) * pow(1. - max(dot(H, V), 0.), 5.); dif += min(a * a / (PI * q * q) * .25 / max(c * nv, .12) , 60.) * F * PI * step(.001, s); } }
 #endif
   vec3 c = dif * (Ei + Es) / PI;
   { vec3 H = normalize(V + Ld); float a = max(rough * rough, .03), nh = max(dot(N, H), 0.), nl = max(dot(N, Ld), 0.), q = nh * nh * (a * a - 1.) + 1.; vec3 F = F0 + (1. - F0) * pow(1. - max(dot(H, V), 0.), 5.); c += E * k * k * nl / max(dot(Ng, Ld), .4) * min(a * a / (PI * q * q) * .25 / max(nl * nv, .1), 30.) * F; }
@@ -147,6 +165,9 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
   { float f = .04 + .96 * pow(1. - nv, 5.); vec3 L = uEnvOn > .5 ? envAt(reflect(-V, N), .06) : vec3(0.); o = finish(L * f * .8, 1.); float al = clamp(f * .7 + .015, 0., .75); o = vec4(o.rgb * step(.0, 1.), al); if (uOut < .5) o = vec4(L * f, al); return; }
 #endif
   c += alb * uGlow;
+#ifdef OUTDOOR
+  c = air(c, vW);
+#endif
 #ifdef DEBUG
   if (DEBUG == 1) c = E * .5; if (DEBUG == 2) c = alb * 1.2; if (DEBUG == 3) c = N * .5 + .5; if (DEBUG == 4) c = Ld * .5 + .5; o = vec4(c, 1.); return;
 #endif

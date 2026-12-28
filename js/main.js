@@ -7,7 +7,7 @@ if (!['auto', 'low', 'high'].includes(S.quality)) S.quality = 'auto';
 const seen = new Set(S.seen);
 if (!Number.isInteger(S.lang) || !LANG[S.lang]) { const n = (navigator.languages || [navigator.language]).map(x => x.slice(0, 2)).find(x => ['en', 'ja', 'zh'].includes(x)); S.lang = Math.max(0, ['en', 'ja', 'zh'].indexOf(n)); }
 const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820; const query = new URLSearchParams(location.search);
-const START = { P: [0, 63, 0, .05], V: [0, 20, 0], R: [0, 9.2, 0, .12], A: [-15, 0, Math.PI / 2], X: [-38, -10.6, 0], C: [-25, -25.6, 0], J: [-39, -40.6, 0], E1: [15, 0, -Math.PI / 2], E2: [31.2, 0, -Math.PI / 2], I: [38, -10.6, 0], W: [32, -26, 0], M: [32, -41.6, 0], N: [0, -57, 0], G: [0, -15.6, 0], H: [-32.8, -71, Math.PI / 2], S: [35.9, -56.9, 0] };
+const START = { L: [0, 203.4, 0, -.05], P: [0, 52.8, 0, .05], V: [0, 20, 0], R: [0, 9.2, 0, .12], A: [-15, 0, Math.PI / 2], X: [-38, -10.6, 0], C: [-25, -25.6, 0], J: [-39, -40.6, 0], E1: [15, 0, -Math.PI / 2], E2: [31.2, 0, -Math.PI / 2], I: [38, -10.6, 0], W: [32, -26, 0], M: [32, -41.6, 0], N: [0, -57, 0], G: [0, -15.6, 0], H: [-32.8, -71, Math.PI / 2], S: [35.9, -56.9, 0] };
 // Even when the catalogue is unavailable, leave a working language selector and a way back in.
 function failed(error, webgl) {
   console.error(error);
@@ -57,7 +57,7 @@ async function startMuseum(content, man) {
     syncInput();
   }
 
-  const act = {
+  let aerial = null; const act = {
     lang(l) { S.lang = l; save(); ui.setLang(l); labels?.setLang(l); touch(); },
     zones: () => man.zones, where: () => ({ x: player.pos.x, z: player.pos.z, yaw: player.yaw }),
     settings: () => S, seen: id => seen.has(id),
@@ -142,7 +142,11 @@ async function startMuseum(content, man) {
       return act.open(ui.seq[(i + delta + ui.seq.length) % ui.seq.length]);
     },
     look(e, d) { player.detail(player.I?.e.id === e.id ? player.I.e : e, d); touch(); },
-    visit: url => visit(url) };
+    visit: url => visit(url),
+    // the aerial map: its picture, where the houses stand in it, and where the visitor is (m: the camera that took the picture)
+    valley: () => { const v = world.land; if (!v?.J) return null; const base = new URL('data/' + v.base, location.href).href; return { base, map: aerial ||= fetch(base + 'map.json').then(r => r.json()), at: m => { const p = player.pos, z = player.zone, [x, y] = v.main || z === 'L' ? [p.x, p.z] : v.toValley(p.x, p.z), h = v.heightAt(x, y) + 1; if (v.main && z !== 'L' && z !== 'P') return null; const w = m[3] * x + m[7] * h + m[11] * y + m[15]; return [(m[0] * x + m[4] * h + m[8] * y + m[12]) / w / 2 + .5, .5 - (m[1] * x + m[5] * h + m[9] * y + m[13]) / w / 2]; } }; },
+    // to the garden gate of a house
+    gate(id) { const v = world.land, main = id === 'museum'; if (id === v.here) return act.room('P'); const H = v.J.houses[id], q = main ? START.L.map((a, i) => i === 0 ? 0 : a) : [...v.of(id, 0, 73), H.t, .04]; if (v.main) return trip('L', () => { act.close(); player.teleport(...q); player.update(0); }); return leave({ id: 'museum', there: q, back: [player.pos.x, player.pos.z, player.yaw, 0] }); } };
   ui = new UI(content, S.lang, act); const touch = () => { dirty = performance.now() + 500; };
   const hash = h => { try { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch { /* embedded */ } };
   const frames = n => new Promise(r => { const f = () => { dirty = performance.now() + 200; n-- > 0 ? requestAnimationFrame(f) : r(); }; f(); }); const snap = () => { world.adapt = undefined; touch(); };
@@ -177,7 +181,7 @@ async function startMuseum(content, man) {
   }
 
   // ---- loading, nearest rooms first
-  const bytes = man.bytes || {}, zoneBytes = z => ['g/' + z + '.bin', ...['d.webp', 'e.webp', 'n.jpg'].map(f => `l/${z}_${f}`)].reduce((a, f) => a + (bytes[f] || 0), 0); const FIRST = ['P', 'V', 'R'];
+  const bytes = man.bytes || {}, zoneBytes = z => ['g/' + z + '.bin', ...['d.webp', 'e.webp', 'n.jpg'].map(f => `l/${z}_${f}`)].reduce((a, f) => a + (bytes[f] || 0), 0); const FIRST = ['P', 'L'];
   const pause = ms => new Promise(r => setTimeout(r, ms));
   async function ready(z, ticket, work) {
     const Z = world.zones[z];
@@ -197,10 +201,12 @@ async function startMuseum(content, man) {
     await frames(2);
   }
   const AHEAD = +query.get('ahead') || 2;
+  const away = () => world.land && world.out(player.zone) && !world.land.near(world.land.here);
   async function rest() {
     for (;;) {
       const far = world.steps(player.zone);
       const nearby = Object.keys(far).filter(id => far[id] <= AHEAD || world.vis?.has(id)); // also rooms seen through several doors in a row
+      if (away()) { const L = nearby.filter(id => world.out(id)); nearby.length = 0; nearby.push(...L); } // on the far side of the lake the rooms can wait
       const now = performance.now();
       for (const id of nearby) {
         const Z = world.zones[id];
@@ -232,7 +238,7 @@ async function startMuseum(content, man) {
   let refit = false, grew = 0, hold = 0, wait = 20000; function pace(ms, now, fed) { if (S.quality !== 'auto' || ms > 400 || fed && ms < 60) return; slow.push(ms); if (slow.length < 60) return; slow.sort((a, b) => a - b); const m = slow[30]; slow = [];
     if (m > 24 && scale > .5) { if (now - grew < 15000) wait = Math.min(wait * 4, 6e5); hold = now + wait; if (m > 34 && world.q.mirror > .3) world.q.mirror = .3; else if (m > 45 && world.q.mirror) { world.q.mirror = 0; G.uMirrorOn.value = 0; } else scale = Math.max(.5, scale * (m > 40 ? .75 : .87)); refit = true; } else if (m < 17.4 && scale < 1 && now > hold) { scale = Math.min(1, scale * 1.15); grew = now; refit = true; } }
 
-  const gates = man.gates || man.site?.gates || []; let atDoor = null;
+  let atDoor = null, look = 0; const PLACE = 'meridian_';
   const SOON = ['This museum opens soon.', 'この館はまもなく開館します。', '本馆即将开放。']; function note(t) { let n = $('note'); if (!n) { n = document.createElement('p'); n.id = 'note'; n.setAttribute('role', 'status'); document.body.append(n); } n.lang = LANG[S.lang]; n.textContent = t; n.classList.add('on'); clearTimeout(note.t); note.t = setTimeout(() => n.classList.remove('on'), 4000); }
   // ---- a door to another museum opens its page; whoever comes back stands in front of the door again
   const online = async url => { try { return (await fetch(new URL(url, location.href), { method: 'HEAD' })).status !== 404; } catch { return true; /* no network: the browser says so itself */ } };
@@ -240,14 +246,20 @@ async function startMuseum(content, man) {
   // an address of a work that now lives in another museum leads there
   async function elsewhere(id) { const A = await ui.others(), M = content.museums, [mu, to] = (A?.a?.[id] || '').split(':'), w = mu ? [M.findIndex(m => m.id === mu), to || id] : A?.w.find(w => w[1] === id && M[w[0]] && !M[w[0]].here); if (w && M[w[0]] && await online(M[w[0]].url)) location.replace(new URL(M[w[0]].url + '?enter#item-' + w[1], location.href)); }
   { const m = /^#item-([a-z0-9-]+)$/.exec(location.hash); if (m && !Object.hasOwn(man.itemIx, m[1])) elsewhere(m[1]); }
-  async function leave(g) { busy = true; syncInput(); /* a museum that is not online yet keeps its door shut */ if (!await online(g.url)) { busy = false; syncInput(); note(SOON[S.lang]); return; } $('veil').classList.add('on'); setTimeout(() => { player.teleport(...g.back); /* the other museum reads where to begin, this one where to go on after the browser's back button */ try { const at = (q, n) => JSON.stringify({ n, at: Date.now(), on: true, x: q[0], z: q[1], yaw: q[2], pitch: q[3] || 0 }); if (g.there) sessionStorage.setItem(BACK, at(g.there, 0)); sessionStorage.setItem(DOOR, at(g.back, 0)); } catch { /* private window */ } location.assign(new URL(g.url, location.href)); }, 450); }
+  // ---- from one museum into the next, on foot: at the front doors of the houses in the valley, and at the garden gate of a house. The other page begins at the same spot, looking the same way
+  function passage() { const l = world.land, p = player.pos; if (!l) return; if (l.main) { const g = player.zone === 'L' && player.garden(p.x, p.z); if (!g) return; const d = g.f.door; return { id: g.f.id, far: g.z - d.z, on: g.z < d.z + 1.25 && d.x.some(([a, b]) => g.x > a && g.x < b), there: [g.x, d.z - 1.3, player.yaw - g.f.t, player.pitch], back: [...player.from(g.f, g.x, d.z + 3), player.yaw + Math.PI, 0] }; }
+    if (player.zone === 'P') { const z = l.gateZ, [x, y] = l.toValley(p.x, z + 2.2); return { id: 'museum', far: z - p.z, on: p.z > z, there: [x, y, player.yaw + l.t, player.pitch], back: [p.x, z - 3, player.yaw + Math.PI, 0] }; } }
+  // what the next page needs first is fetched while the visitor walks up to the door
+  const sent = new Map(); function ahead(id) { if (sent.has(id)) return sent.get(id); const url = `../${PLACE}${id}/`, get = f => fetch(new URL(url + 'data/' + f, location.href), { priority: 'low' }); const job = (async () => { const r = await get('manifest.json').catch(() => null); if (r && r.status === 404) return false; if (r?.ok) { const m = await r.json(); get('content.json').then(r => r.blob()).catch(() => {}); for (const z of id === 'museum' ? ['P', 'L'] : m.site.first) for (const f of [`g/${z}.bin`, `l/${z}_d.webp`, `l/${z}_e.webp`, `l/${z}_n.jpg`]) await get(f).then(r => r.blob()).catch(() => {}); } return true; })(); sent.set(id, job); job.then(ok => { if (!ok) sent.delete(id); }); return job; }
+  function keep(id) { try { world.frame(player.zone, .016, player.reduced ? 1 : performance.now() / 1000); const k = Math.min(1, 1440 / view.width), c = document.createElement('canvas'); c.width = Math.round(view.width * k); c.height = Math.round(view.height * k); c.getContext('2d').drawImage(view, 0, 0, c.width, c.height); const m = content.museums?.find(m => m.id === id || m.url?.includes(PLACE + id)); sessionStorage.setItem('meridian-view', JSON.stringify({ at: Date.now(), src: c.toDataURL('image/jpeg', .82), name: m?.t?.[S.lang] || m?.name?.[S.lang] || '' })); } catch { /* no room or private window: the page then changes without a picture */ } }
+  async function leave(g) { busy = true; syncInput(); /* a museum that is not online yet keeps its door shut */ if (await Promise.race([ahead(g.id), pause(2500).then(() => 1)]) === false) { busy = false; syncInput(); note(SOON[S.lang]); return; } keep(g.id); try { const at = (q, n) => JSON.stringify({ n, at: Date.now(), on: true, x: q[0], z: q[1], yaw: q[2], pitch: q[3] || 0 }); sessionStorage.setItem(BACK, at(g.there, 0)); sessionStorage.setItem(DOOR, at(g.back, 0)); } catch { /* private window */ } player.teleport(...g.back); location.assign(new URL(`../${PLACE}${g.id}/`, location.href)); }
   addEventListener('pageshow', e => { if (e.persisted && busy) { try { sessionStorage.removeItem(BACK); sessionStorage.removeItem(DOOR); } catch { /* private window */ } cancelTrip(); } });
 
   // ---- frame loop
   let nearAt = 0, ran = false;
   function loop(now) {
     requestAnimationFrame(loop); const dt = Math.min(.1, (now - last) / 1000); const gap = now - last; last = now; if (document.hidden) return; if (refit) { refit = false; resize(); } /* before drawing, as it empties the picture */ world.hurry = busy; const fed = world.feed.q.length ? busy ? world.feed.step(40, 16) : entered ? world.zones[player.zone].state === 2 ? world.feed.step() : world.feed.step(20, 10) : world.feed.step(12, 6) : 0; if (fed) dirty = Math.max(dirty, now + 300); if (!entered) { const t = now / 1000; player.yaw = (innerWidth > 900 ? .26 : 0) + Math.sin(t * .08) * .05; player.moved = 1; }
-    player.update(dt); if (entered && !busy && !modal && player.mode === 'walk') { const p = player.pos, g = gates.find(g => g.z === player.zone && p.x > g.box[0] && p.x < g.box[2] && p.z > g.box[1] && p.z < g.box[3]); if (g !== atDoor) { atDoor = g; if (g) leave(g); } } if (world.cinema.update(world.vis)) { dirty = now + 300; } sound.hear(player.pos, player.yaw); sound.reel(world.cinema.on && world.cinema.v && !world.cinema.v.paused ? (player.zone === 'F' ? 1 : .25) : 0); if (!entered) player.moved = 1; const open = world.vis && [...world.vis.keys()].some(k => man.zones[k].open) && !player.reduced; if (player.moved) { dirty = now + 700; player.moved = 0; } /* cleared only here: the mouse and fingers set it between two frames */
+    player.update(dt); if (entered && !busy && !modal && player.mode === 'walk') { const g = passage(); if (g && g.far < 24) ahead(g.id); const at = g?.on ? g.id : null; if (at !== atDoor) { atDoor = at; if (at) leave(g); } } if (world.cinema.update(world.vis)) { dirty = now + 300; } sound.hear(player.pos, player.yaw); if (world.land && player.zone === 'L' && now > look) { look = now + 400; const p = player.pos, g = player.garden(p.x, p.z)?.f.id || null; if (g !== ui.at) ui.zone('L', g); let w = 0; for (const r of [3, 7, 12]) for (let i = 0; i < 8 && !w; i++) if (world.land.heightAt(p.x + r * Math.cos(i * .785), p.z + r * Math.sin(i * .785)) < world.land.J.water) w = 1 - r / 16; sound.lap(w); } sound.reel(world.cinema.on && world.cinema.v && !world.cinema.v.paused ? (player.zone === 'F' ? 1 : .25) : 0); if (!entered) player.moved = 1; const open = world.vis && [...world.vis.keys()].some(k => world.zones[k]?.z.open) && !player.reduced; if (player.moved) { dirty = now + 700; player.moved = 0; } /* cleared only here: the mouse and fingers set it between two frames */
     if (entered) pictures.update(world.cam.position, now);
     if (now > dirty && !open && !world.probeQ.length && !world.probing) {
       // Old rooms still need to release resources when the camera stops moving.
@@ -264,12 +276,13 @@ async function startMuseum(content, man) {
   view.addEventListener('webglcontextlost', e => { e.preventDefault(); const n = back && Date.now() - back.at < 30000 ? back.n + 1 : 1; if (n > 3) return failed(new Error('WebGL context lost repeatedly'), content.ui.fail); /* it keeps happening */ try { sessionStorage.setItem(BACK, JSON.stringify({ n, at: Date.now(), on: entered, x: player?.pos.x, z: player?.pos.z, yaw: player?.yaw, pitch: player?.pitch })); } catch { if (!entered) return failed(new Error('WebGL context lost'), content.ui.fail); } if (entered) ui.hint('WebGL', 4000); setTimeout(() => location.reload(), entered ? 600 : 50); });
 
   try {
-    if (!document.createElement('canvas').getContext('webgl2')) throw new Error('webgl2'); if (phone) { D.gfx.max = 1024; D.gfx.surf = 512; } const q = { aniso: phone ? 4 : 8, mirror: .5, probe: phone ? 64 : 128, shadow: phone ? 2048 : 4096, aa: true }; world = new World(view, man, q); window.museum = { world, D, act, get player() { return player; }, get ui() { return ui; } }; player = new Player(world, view); labels = new Labels(world, content, S.lang); world.onDrop = k => labels.drop(k); pictures = new Pictures(world); world.onSleep = z => pictures.release(z); new Cinema(world, content.reel); player.look = S.look; world.cam.position.set(0, .2, 63);
-    tune(); player.teleport(0, 63, 0, .05); resize(); addEventListener('resize', resize); const need = FIRST.reduce((a, z) => a + zoneBytes(z), 0) + (bytes['sky.webp'] || 0) + 6e6; D.progress.on = () => { touch(); if (!entered) ui.loading(Math.min(.99, D.progress.got / need)); };
+    if (!document.createElement('canvas').getContext('webgl2')) throw new Error('webgl2'); if (phone) { D.gfx.max = 1024; D.gfx.surf = 512; } const q = { aniso: phone ? 4 : 8, mirror: .5, probe: phone ? 64 : 128, shadow: phone ? 2048 : 4096, wide: phone ? 0 : 4096, aa: true }; world = new World(view, man, q); window.museum = { world, D, act, get player() { return player; }, get ui() { return ui; } }; player = new Player(world, view); labels = new Labels(world, content, S.lang); world.onDrop = k => labels.drop(k); pictures = new Pictures(world); world.onSleep = z => pictures.release(z); new Cinema(world, content.reel); player.look = S.look; const first = START[man.zones.L ? 'L' : 'P']; world.cam.position.set(first[0], .2, first[1]);
+    tune(); player.teleport(...first); resize(); addEventListener('resize', resize); const need = FIRST.reduce((a, z) => a + zoneBytes(z), 0) + (bytes['sky.webp'] || 0) + 6e6; D.progress.on = () => { touch(); if (!entered) ui.loading(Math.min(.99, D.progress.got / need)); };
     const faces = ['400 20px Marcellus', '400 16px "Noto Sans JP"', '400 16px "Noto Sans SC"', '400 20px "Noto Serif JP"', '400 20px "Noto Serif SC"'].map(f => document.fonts.load(f, 'Aa子館中').catch(() => 0));
     await Promise.all(FIRST.map(z => world.load(z, 1)));
     await Promise.all([...faces, grow(world, q), G.uSkyTex.value.ready, new Promise(r => { const t = performance.now(), f = () => D.idle() < 3 || performance.now() - t > 9000 ? r() : setTimeout(f, 80); f(); })]);
     if (!G.uSkyTex.value.loaded) throw new Error('Missing sky texture');
+    if (world.land) { if (world.land.main) world.land.homes = Object.fromEntries(Object.keys(world.land.J.houses).filter(id => id !== 'museum').map(id => [id, `../../${PLACE}${id}/data/`])); player.valley(world.land); player.teleport(...first); if (back?.on) { const z = player.zoneAt(back.x, back.z); if (world.zones[z]?.state !== 2 && !ui.open) await world.load(z, 0).catch(() => {}); } }
     let doorway = null;
     player.onWait = id => {
       const Z = world.zones[id];
@@ -288,9 +301,10 @@ async function startMuseum(content, man) {
         if (doorway === id && !ui.open && !busy) ui.hint(ui.t('gone'));
       }).finally(() => { if (doorway === id) doorway = null; });
     };
-    sound.places = content.places; sound.place(player.zone); world.setNight(0); player.onZone = z => { ui.zone(z); sound.room(z); }; player.onStep = (z, r) => sound.step(z, r); player.onPick = e => { if (e) act.open(e); }; player.onHover = (h, aim) => { view.classList.toggle('over', !!h); $('aim').style.background = aim && h ? 'var(--blue)' : ''; if (aim) return; h && player.hover ? ui.tip(h.e, (player.hover[0] + 1) / 2 * innerWidth, (1 - player.hover[1]) / 2 * innerHeight) : ui.tip(null); };
+    sound.places = content.places; sound.place(player.zone); world.setNight(0); player.onZone = z => { ui.zone(z, null); sound.room(z); }; player.onStep = (z, r) => sound.step(z, r); player.onPick = e => { if (e) act.open(e); }; player.onHover = (h, aim) => { view.classList.toggle('over', !!h); $('aim').style.background = aim && h ? 'var(--blue)' : ''; if (aim) return; h && player.hover ? ui.tip(h.e, (player.hover[0] + 1) / 2 * innerWidth, (1 - player.hover[1]) / 2 * innerHeight) : ui.tip(null); };
     requestAnimationFrame(loop); await frames(4); $('start').classList.add('live'); ui.loading(1); ui.enterState(true); world.feed.live = true; world.prime(() => entered).catch(console.warn); rest();
-    $('enter').addEventListener('click', enter); if (query.has('enter') || back?.on) { enter(); if (back?.on && !ui.open && !/^#item-/.test(location.hash)) { const z = player.zoneAt(back.x, back.z); trip(z, () => { player.teleport(back.x, back.z, back.yaw, back.pitch); player.update(0); }); } }
+    $('enter').addEventListener('click', enter); if (query.has('enter') || back?.on) { enter(); if (back?.on && !ui.open && !/^#item-/.test(location.hash)) { const z = player.zoneAt(back.x, back.z); const go = () => { player.teleport(back.x, back.z, back.yaw, back.pitch); player.update(0); }; if (world.zones[z]?.state === 2 && !world.zones[z].asleep) { go(); snap(); } else await trip(z, go); } }
+    if (document.documentElement.classList.contains('through')) { await frames(3); document.documentElement.classList.add('arrived'); setTimeout(() => document.documentElement.classList.remove('through', 'arrived'), 1000); }
   } catch (e) { D.progress.on = () => {}; failed(e, /webgl/i.test(e.message) && content.ui.fail); return; }
 
   function enter() {

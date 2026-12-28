@@ -124,12 +124,28 @@ export class Player {
   }
 
   // ---- floor plan geometry
-  prepare(s) {
+  prepare(s, all = this.w.man.walk) {
     const o = { ...s, m: [R, R, R, R] }; if (s.t === 'd') { o.m = s.ax === 'z' ? [R, 0, R, 0] : [0, R, 0, R]; return o; }
-    if (s.t !== 'r') return o; const [a, b, c, d] = s.a, all = this.w.man.walk; const inside = (x, z) => all.some(q => q !== s && q.z === s.z && q.t === 'r' && x > q.a[0] && x < q.a[2] && z > q.a[1] && z < q.a[3]); const mx = (a + c) / 2, mz = (b + d) / 2, e = .15;
+    if (s.t !== 'r') return o; const [a, b, c, d] = s.a; const inside = (x, z) => all.some(q => q !== s && q.z === s.z && q.t === 'r' && x > q.a[0] && x < q.a[2] && z > q.a[1] && z < q.a[3]); const mx = (a + c) / 2, mz = (b + d) / 2, e = .15;
     if (inside(a - e, mz)) o.m[0] = 0; if (inside(mx, b - e)) o.m[1] = 0; if (inside(c + e, mz)) o.m[2] = 0; if (inside(mx, d + e)) o.m[3] = 0; return o;
   }
+  // ---- the valley: ground, bridge, steps and quay from land.js, and the gardens of the other houses, each in its own measures
+  valley(land) {
+    this.land = land; const J = land.J, all = [...this.bounds]; if (!land.main) return; this.shapes.push({ t: 'g', z: 'L', a: [] }); for (let i = 0; i < land.solid.length; i += 3) all.push({ t: 'c', z: 'L', a: [land.solid[i] / 100, land.solid[i + 1] / 100, land.solid[i + 2] / 100] });
+    this.gardens = []; for (const id in land.gardens) { const H = J.houses[id], G = land.gardens[id], c = Math.cos(H.t), s = Math.sin(H.t), f = { id, c, s, t: H.t, x: H.o[0], y: H.o[1], z: H.o[2], pit: G.pit, door: G.door, box: G.walk.reduce((b, w) => w.t === 'r' ? [Math.min(b[0], w.a[0]), Math.min(b[1], w.a[1]), Math.max(b[2], w.a[2]), Math.max(b[3], w.a[3])] : b, [1e9, 1e9, -1e9, -1e9]) }; this.gardens.push(f); const to = (x, z) => [f.x + c * x + s * z, f.z - s * x + c * z];
+      for (const w of G.walk) if (w.t !== 'd') this.shapes.push({ ...this.prepare(w, G.walk), z: 'L', f }); for (const { t, a } of G.colliders) { if (t === 'c') all.push({ t, z: 'L', a: [...to(a[0], a[1]), a[2]] }); else if (t === 's') all.push({ t, z: 'L', a: [...to(a[0], a[1]), ...to(a[2], a[3])] }); else all.push({ t, z: 'L', a: [...to(a[0], a[1]), a[2], a[3], a[4] + H.t] }); } }
+    // solid things by squares of 8 metres, so that a step looks at a few of them only
+    this.near = new Map(); for (const c of all) { const a = c.a, m = c.t === 'c' ? a[2] : c.t === 'b' ? a[2] + a[3] : 0, q = c.t === 's' ? [Math.min(a[0], a[2]), Math.min(a[1], a[3]), Math.max(a[0], a[2]), Math.max(a[1], a[3])] : [a[0] - m, a[1] - m, a[0] + m, a[1] + m]; for (let i = Math.floor((q[0] - 1) / 8); i <= Math.floor((q[2] + 1) / 8); i++) for (let j = Math.floor((q[1] - 1) / 8); j <= Math.floor((q[3] + 1) / 8); j++) { const k = i * 4096 + j; if (!this.near.has(k)) this.near.set(k, []); this.near.get(k).push(c); } }
+  }
+  from(f, x, z) { return [f.x + f.c * x + f.s * z, f.z - f.s * x + f.c * z]; }
+  garden(x, z, m = 0) { for (const f of this.gardens || []) { const a = x - f.x, b = z - f.z; if (Math.abs(a) + Math.abs(b) > 140) continue; const u = f.c * a - f.s * b, v = f.s * a + f.c * b; /* the side walls run together towards the gate */ const w = f.box[2] + .65; if (Math.abs(u) < (v < 32 ? w : w + (10.65 - w) * (v - 32) / 34) + m && v > f.box[1] - m && v < 66 + m) return { f, x: u, z: v }; } }
+  // metres to the edge of the ground one can walk on, above 0 inside
+  edge(x, z) { const { x: X, z: Z, w, h, s } = this.land.J.walk, d = this.land.sd, u = clamp((x - X) / s, 0, w - 1.001), v = clamp((z - Z) / s, 0, h - 1.001), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, o = j * w + i; return ((d[o] * (1 - a) + d[o + 1] * a) * (1 - b) + (d[o + w] * (1 - a) + d[o + w + 1] * a) * b) * .05; }
+  height(x, z) { const l = this.land, g = this.garden(x, z); if (g) return g.f.y + this.court(g.x, g.z, g.f.pit); let y = null; for (const d of l.J.decks) { if (d.t === 'e') { if (Math.hypot((x - d.c[0]) / d.r[0], (z - d.c[1]) / d.r[1]) < 1) y = Math.max(y ?? -99, d.y); } else { const dx = d.b[0] - d.a[0], dz = d.b[1] - d.a[1], L = Math.hypot(dx, dz), t = ((x - d.a[0]) * dx + (z - d.a[1]) * dz) / L, u = Math.abs((x - d.a[0]) * dz - (z - d.a[1]) * dx) / L; if (t >= -.3 && t <= L + .3 && u < d.w / 2 + .25) { const k = clamp(t / L, 0, 1) * (d.y.length - 1), i = Math.min(d.y.length - 2, Math.floor(k)); y = Math.max(y ?? -99, d.y[i] + (d.y[i + 1] - d.y[i]) * (k - i)); } } } let e = l.heightAt(x, z); /* up to the paving of the forecourt */ const d = Math.hypot(Math.max(0, Math.abs(x) - 20), Math.max(0, 47 - z, z - 57.2)); if (d < 3) e = Math.max(e, -1.5 - d * .2); return y == null ? e : Math.max(y, e); }
+  court(x, z, pit) { if (pit) { const [a, b, c, d, e] = pit, q = Math.hypot(x - a, z - b); if (q < c) return -1.5 - e * clamp((c - q) / (c - d), 0, 1); } return Math.abs(x) < 16 ? -1.5 * clamp((z - 28) / 3.5, 0, 1) : -1.5; }
   nearest(s, x, z, extra = 0) {
+    if (s.f) { const f = s.f, a = x - f.x, b = z - f.z; if (Math.abs(a) + Math.abs(b) > 160) return [x + 1e4, z]; const [u, v] = this.nearest({ ...s, f: null }, f.c * a - f.s * b, f.s * a + f.c * b, extra); return [f.x + f.c * u + f.s * v, f.z - f.s * u + f.c * v]; }
+    if (s.t === 'g') { let e = this.edge(x, z); const r = R + extra; if (e >= r) return [x, z]; for (let i = 0; i < 8 && e < r; i++) { const h = .3, gx = this.edge(x + h, z) - this.edge(x - h, z), gz = this.edge(x, z + h) - this.edge(x, z - h), l = Math.hypot(gx, gz); if (l < 1e-4) return [x + 1e4, z]; x += gx / l * (r - e + .004); z += gz / l * (r - e + .004); e = this.edge(x, z); } return e >= r - .02 ? [x, z] : [x + 1e4, z]; }
     if (s.t === 'c') { const dx = x - s.a[0], dz = z - s.a[1], l = Math.hypot(dx, dz), r = s.a[2] - R - extra; return l <= r ? [x, z] : [s.a[0] + dx / l * r, s.a[1] + dz / l * r]; }
     if (s.t === 'e') { const a = s.a[2] - R - extra, b = s.a[3] - R - extra, dx = (x - s.a[0]) / a, dz = (z - s.a[1]) / b, l = Math.hypot(dx, dz); return l <= 1 ? [x, z] : [s.a[0] + dx / l * a, s.a[1] + dz / l * b]; }
     return [clamp(x, s.a[0] + s.m[0], s.a[2] - s.m[2]), clamp(z, s.a[1] + s.m[1], s.a[3] - s.m[3])];
@@ -138,7 +154,7 @@ export class Player {
   push(x, z, r = R) {
     for (let it = 0; it < 3; it++) {
       const beforeX = x, beforeZ = z;
-      for (const c of this.bounds) {
+      for (const c of this.near ? this.near.get(Math.floor(x / 8) * 4096 + Math.floor(z / 8)) || [] : this.bounds) {
         if (c.t === 'c') { const dx = x - c.a[0], dz = z - c.a[1], q = c.a[2] + r, l2 = dx * dx + dz * dz; if (l2 < q * q) { const l = Math.sqrt(l2); x = c.a[0] + (l > 1e-4 ? dx / l : 1) * q; z = c.a[1] + (l > 1e-4 ? dz / l : 0) * q; } }
         else if (c.t === 's') { const [x0, z0, x1, z1] = c.a, ex = x1 - x0, ez = z1 - z0, t = clamp(((x - x0) * ex + (z - z0) * ez) / (ex * ex + ez * ez), 0, 1), dx = x - x0 - ex * t, dz = z - z0 - ez * t, l = Math.hypot(dx, dz); if (l < r) { x += dx / (l || 1) * (r - l); z += dz / (l || 1) * (r - l); } }
         else {
@@ -166,7 +182,7 @@ export class Player {
     for (const s of this.shapes) if (s.t === 'd' && x >= s.a[0] && x <= s.a[2] && z >= s.a[1] && z <= s.a[3]) { const p = this.doors[s.z]; if (!p) continue; const k = p.ax === 'z' ? 1 : 0, pl = p.q[0][k ? 2 : 0], v = k ? z : x; const ra = this.w.man.zones[p.a].rect, ca = k ? (ra[1] + ra[3]) / 2 : (ra[0] + ra[2]) / 2; return (v < pl) === (ca < pl) ? p.a : p.b; }
     let best = 'P', bd = 1e9; for (const s of this.shapes) { if (s.t === 'd') continue; const p = this.nearest(s, x, z, -R), d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd - 1e-9) { bd = d; best = s.z; if (!d) break; } } return best;
   }
-  ground(x, z) { if (z < 21.4 && Math.abs(x) < 16 || z < 9.3) return 0; if (Math.abs(x) < 16) return -1.5 * clamp((z - 28) / 3.5, 0, 1); return this.zoneAt(x, z) === 'P' ? -1.5 : 0; /* rooms beside the entrance reach farther south than the front steps begin */ }
+  ground(x, z) { if (this.land?.main && (z > 21.4 || Math.abs(x) > 62) && this.zoneAt(x, z) === 'L') return this.height(x, z); if (z < 21.4 && Math.abs(x) < 16 || z < 9.3) return 0; if (Math.abs(x) < 16) return -1.5 * clamp((z - 28) / 3.5, 0, 1); return this.zoneAt(x, z) === 'P' ? -1.5 : 0; /* rooms beside the entrance reach farther south than the front steps begin */ }
 
   // ---- input
   bind() {
@@ -272,7 +288,7 @@ export class Player {
     const c = this.w.cam; dt = Math.min(dt, .06); const k = this.keys; 
     if (this.mode === 'walk') {
       let f = 0, s = 0; if (this.enabled) { if (k.has('KeyW') || k.has('ArrowUp')) f++; if (k.has('KeyS') || k.has('ArrowDown')) f--; if (k.has('KeyD')) s++; if (k.has('KeyA')) s--; let t = 0; if (k.has('ArrowLeft') || k.has('KeyQ')) t++; if (k.has('ArrowRight') || k.has('KeyE')) t--; if (t) { this.spin = (this.spin || 0) + (t * 1.75 - (this.spin || 0)) * Math.min(1, dt * 9); } else this.spin = (this.spin || 0) * Math.exp(-dt * 12); if (Math.abs(this.spin) > .002) { this.yaw = wrapA(this.yaw + this.spin * dt); this.moved = 1; } f -= this.stick.y; s += this.stick.x; }
-      const l = Math.hypot(f, s), sp = (k.has('Shift') ? 5.4 : 2.75) * Math.min(1, l) * (this.zone === 'P' || this.zone === 'N' ? 1.25 : 1); const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw); const tx = l ? (-sy * f + cy * s) / l * sp : 0, tz = l ? (-cy * f - sy * s) / l * sp : 0; const a = 1 - Math.exp(-dt * (l ? 9 : 12)); this.vel.x += (tx - this.vel.x) * a; this.vel.z += (tz - this.vel.z) * a; const v = Math.hypot(this.vel.x, this.vel.z);
+      const l = Math.hypot(f, s), sp = (k.has('Shift') ? 5.4 : 2.75) * Math.min(1, l) * (this.zone === 'P' || this.zone === 'N' || this.zone === 'L' ? 1.25 : 1); const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw); const tx = l ? (-sy * f + cy * s) / l * sp : 0, tz = l ? (-cy * f - sy * s) / l * sp : 0; const a = 1 - Math.exp(-dt * (l ? 9 : 12)); this.vel.x += (tx - this.vel.x) * a; this.vel.z += (tz - this.vel.z) * a; const v = Math.hypot(this.vel.x, this.vel.z);
       if (v > .015) { const ox = this.pos.x, oz = this.pos.z; const n = Math.max(1, Math.ceil(v * dt / .12)); for (let i = 0; i < n; i++) { let x = this.pos.x + this.vel.x * dt / n, z = this.pos.z + this.vel.z * dt / n; [x, z] = this.push(x, z); [x, z] = this.confine(x, z); const q = this.push(x, z); if (Math.hypot(q[0] - x, q[1] - z) > .02) break;
         // Stay on the loaded side of a doorway while the next room is arriving.
         const next = this.zoneAt(x, z);

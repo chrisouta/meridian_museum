@@ -1,10 +1,10 @@
 # The Meridian
 
-A museum of the world to walk through in the browser: 209 famous works of art, nature and science in 16 rooms, and thirteen doors into thirteen larger museums, each about one subject. Labels in English, Japanese and Chinese.
+A valley with a lake, gardens and fourteen museums, to walk through in the browser. Visitors arrive on a terrace above the water; paths lead round the lake, over a stone bridge and to a small temple on an island, and every museum has its own garden and gate. Walk through a gate and in at the front door, and you are in that museum. Together they show 14,743 real works of art, nature, science and technology, with labels in English, Japanese and Chinese.
 
 **Visit: https://chrisouta.github.io/meridian_museum/**
 
-Together the fourteen houses show more than 14,000 real things. Every work has its place in only one of them. The catalogue of every house also searches the others.
+The main building across the lake keeps 209 famous works in 16 rooms. The thirteen museums around it are each about one subject. Every work has its place in only one of them, and the catalogue of every house also searches the others. The map shows the valley from the air: choose a house to walk to its gate or to go straight inside.
 
 | Museum | What it shows |
 |---|---|
@@ -30,6 +30,6 @@ Together the fourteen houses show more than 14,000 real things. Every work has i
 | Move | W A S D or the arrow keys; on a touchscreen, the stick at the lower left |
 | Look | drag, or press F for mouse look |
 | Step up to a work | click it |
-| Plan, tours, catalogue | the buttons at the top right |
+| Map, tours, catalogue, evening | the buttons at the top right |
 
-The building is imaginary; the works are real, and each label names the museum, temple or library that keeps the original. The source and licence of every picture and scan are named under each work and in the credits. The museums named there were not involved in making this site.
+The valley and its buildings are imaginary; the works are real, and each label names the museum, temple or library that keeps the original. The source and licence of every picture and scan are named under each work and in the credits. The museums named there were not involved in making this site.

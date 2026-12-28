@@ -1,5 +1,5 @@
 // Loading: progress-aware fetch, geometry decoder (counterpart of tools/pack/codec.mjs), textures
-import * as T from '../vendor/three.js'; import { inflate, index, ints, shape } from './codec.js'; export { index, ints };
+import TONES from './tones.js'; import * as T from '../vendor/three.js'; import { inflate, index, ints, shape } from './codec.js'; export { index, ints };
 export const BASE = new URL('../data/', import.meta.url);
 export const progress = { got: 0, want: 0, on: () => {} };
 // For hosting, the shapes of a room travel in one bundle and small pictures on image sheets (tools/pack/bundle.mjs). `raw` and `bitmap` hide the difference.
@@ -81,7 +81,9 @@ async function send(t, im, mips, pri, on) { const { r, feed } = gfx, w = im.widt
   }
 }
 // A picture that loads itself. release() takes it off the card, fetch() brings it back; onload runs each time it is ready.
-export function texture(path, { srgb = false, repeat = false, mips = true, pri = 5, max = gfx.max, onload } = {}) { const t = new T.Texture(); t.name = path; t.flipY = false; t.generateMipmaps = mips; t.minFilter = mips ? T.LinearMipmapLinearFilter : T.LinearFilter; t.magFilter = T.LinearFilter; t.wrapS = t.wrapT = repeat ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = mips ? gfx.aniso : 1; let turn = 0, tries = 0;
+// A surface whose picture is still on its way shows its mean colour instead of black. The renderer looks up the picture on the card by this entry and writes its own there as soon as the real one is sent.
+const veils = {}; function veil(t, path, srgb) { const m = /(?:^|\/)t\/([^/]+)_([cn])\.\w+$/.exec(path), h = m && TONES[m[1]], p = h && gfx.r?.properties; if (!p) return; const o = m[2] === 'c' ? 0 : 6, k = h.slice(o, o + 6) + +srgb, v = veils[k] ||= (() => { const c = [0, 2, 4].map(i => parseInt(k.slice(i, i + 2), 16)), q = px(...c, 255, srgb); gfx.r.initTexture(q); return q; })(); p.get(t).__webglTexture = p.get(v).__webglTexture; }
+export function texture(path, { srgb = false, repeat = false, mips = true, pri = 5, max = gfx.max, onload } = {}) { const t = new T.Texture(); t.name = path; t.flipY = false; t.generateMipmaps = mips; t.minFilter = mips ? T.LinearMipmapLinearFilter : T.LinearFilter; t.magFilter = T.LinearFilter; t.wrapS = t.wrapT = repeat ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = mips ? gfx.aniso : 1; veil(t, path, srgb); let turn = 0, tries = 0;
   let retry;
   t.fetch = (p = pri) => {
     if (t.loaded) return t.ready;

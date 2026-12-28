@@ -13,4 +13,7 @@ export async function grow(world, q) { const { zones, scene, man } = world; cons
   const W = trees(), gA = { amb: [6.2, 6.6, 7.8] }; for (const k of ['oak', 'oak2', 'cedar']) put(k, W[k], P, 'P'); for (const k of ['maple', 'pine', 'shrub', 'shrubb', 'fern']) put(k, W[k], Gz, 'G', gA);
   put('pachira', W.pachira, Vz, 'V', { amb: [.9, .95, 1.1], ambE: [1.9, 1.5, 1.05], inside: 1, cast: false });
   await Promise.all(Object.values(tex).map(t => t.ready)); world.shadowDirty = true;
-  const site = man.site || {}, land = new Land(world, site.land || 'land/', site.land ? site.id : 'museum'); try { await land.open(); world.land = land; } catch (e) { console.warn('valley', e); land.g.visible = false; } world.shadowDirty = true; }
+}
+// the lake valley; `ready` as in Land.open
+export async function valley(world, ready) { const { man } = world;
+  const site = man.site || {}, land = new Land(world, site.land || 'land/', site.land ? site.id : 'museum'); try { await land.open(ready); world.land = land; } catch (e) { console.warn('valley', e); land.g.visible = false; } world.shadowDirty = true; }

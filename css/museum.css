@@ -1,16 +1,18 @@
 @font-face { font-family: Marcellus; src: url(../fonts/marcellus.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: "Noto Sans JP"; src: url(../fonts/sans-jp.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: "Noto Sans SC"; src: url(../fonts/sans-sc.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Noto Sans JP More"; src: url(../fonts/sans-jp-more.woff2) format("woff2"); font-display: swap; } /* characters that only the long texts use */
+@font-face { font-family: "Noto Sans SC More"; src: url(../fonts/sans-sc-more.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: "Noto Serif JP"; src: url(../fonts/serif-jp.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: "Noto Serif SC"; src: url(../fonts/serif-sc.woff2) format("woff2"); font-display: swap; }
 
-:root { --paper: #fbfbfa; --raise: #f0f1f2; --ink: #15171b; --soft: #575c65; --line: #d9dbdf; --blue: #2338c8; --on-blue: #fff; --shade: 0 10px 40px rgb(10 12 20 / .28); --sans: "Noto Sans JP", system-ui, sans-serif; --title: Marcellus, "Noto Serif JP", serif; color-scheme: light; }
-:root:lang(zh) { --sans: "Noto Sans SC", system-ui, sans-serif; --title: "Noto Serif SC", serif; }
+:root { --paper: #fbfbfa; --raise: #f0f1f2; --ink: #15171b; --soft: #575c65; --line: #d9dbdf; --blue: #2338c8; --on-blue: #fff; --shade: 0 10px 40px rgb(10 12 20 / .28); --sans: "Noto Sans JP", "Noto Sans JP More", system-ui, sans-serif; --title: Marcellus, "Noto Serif JP", serif; color-scheme: light; }
+:root:lang(zh) { --sans: "Noto Sans SC", "Noto Sans SC More", system-ui, sans-serif; --title: "Noto Serif SC", serif; }
 :root:lang(ja) { --title: "Noto Serif JP", serif; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --paper: #17191d; --raise: #24272d; --ink: #f1f1ef; --soft: #a9adb6; --line: #363a42; --blue: #8b9bff; --on-blue: #0d1024; color-scheme: dark; } }
 :root[data-theme="dark"] { --paper: #17191d; --raise: #24272d; --ink: #f1f1ef; --soft: #a9adb6; --line: #363a42; --blue: #8b9bff; --on-blue: #0d1024; color-scheme: dark; }
 
-[lang=en], [lang=ja] { --sans: "Noto Sans JP", system-ui, sans-serif; } [lang=zh-Hans] { --sans: "Noto Sans SC", system-ui, sans-serif; } :not(html)[lang] { font-family: var(--sans); }
+[lang=en], [lang=ja] { --sans: "Noto Sans JP", "Noto Sans JP More", system-ui, sans-serif; } [lang=zh-Hans] { --sans: "Noto Sans SC", "Noto Sans SC More", system-ui, sans-serif; } :not(html)[lang] { font-family: var(--sans); }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #8b9bb0; color: var(--ink); font: 400 16px/1.55 var(--sans); -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
 [hidden] { display: none !important; }
@@ -63,7 +65,7 @@ body.reading #hint { top: max(82px, calc(env(safe-area-inset-top) + 66px)); bott
   line-height: 1.55;
 }
 #panel .prompt b { display: block; margin-bottom: 3px; color: var(--blue); font-size: 13px; font-weight: 500; }
-#panel .by { margin: 14px 0 0; font-size: 16px; } #panel .by span { display: block; } #panel .text { margin: 18px 0 20px; font-size: 16.5px; line-height: 1.68; } #panel .text:lang(ja), #panel .text:lang(zh) { line-height: 1.88; }
+#panel .by { margin: 14px 0 0; font-size: 16px; } #panel .by span { display: block; } #panel .text { margin: 18px 0 20px; font-size: 16.5px; line-height: 1.68; } #panel .text:lang(ja), #panel .text:lang(zh) { line-height: 1.88; } #panel .more { margin: -6px 0 22px; font-size: 16px; line-height: 1.68; } #panel .more p { margin: 0 0 .85em; } #panel .more:lang(ja), #panel .more:lang(zh) { line-height: 1.9; } #panel .more:empty { display: none; } #panel .lead { font-weight: 500; }
 #panel dl { margin: 0; border-top: 1px solid var(--line); font-size: 14.5px; } #panel dl div { display: grid; grid-template-columns: 92px 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); } #panel dt { color: var(--soft); } #panel dd { margin: 0; overflow-wrap: anywhere; }
 #panel .way { font-size: 14px; color: var(--soft); margin: 14px 0 0; } #panel .foot { display: flex; border-top: 1px solid var(--line); } #panel .foot button { flex: 1; font-size: 14.5px; min-height: 54px; display: flex; align-items: center; justify-content: center; gap: 7px; } #panel .foot button:disabled { opacity: .45; cursor: default; } #panel .foot button:enabled:hover, .ic:hover { background: var(--raise); } #panel .foot button + button { border-left: 1px solid var(--line); }
 .ic { display: inline-flex; align-items: center; justify-content: center; }

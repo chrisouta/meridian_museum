@@ -1,5 +1,5 @@
 // Opens the museum: loads the rooms in walking order, runs the frame loop, joins player, labels, sound and panels
-import { World } from './world.js'; import * as D from './data.js'; import { G } from './shading.js'; import { grow } from './greenery.js'; import { Labels } from './labels.js'; import { Player } from './player.js'; import { Pictures } from './pictures.js'; import { Sound, speech } from './audio.js'; import { UI, LANG, LNAME } from './ui.js'; import { Cinema } from './cinema.js';
+import { World } from './world.js'; import * as D from './data.js'; import { G } from './shading.js'; import { grow, valley } from './greenery.js'; import { Labels } from './labels.js'; import { Player } from './player.js'; import { Pictures } from './pictures.js'; import { Sound, speech } from './audio.js'; import { UI, LANG, LNAME } from './ui.js'; import { Cinema } from './cinema.js';
 const $ = id => document.getElementById(id), view = $('view'); const mem = { read() { try { return JSON.parse(localStorage.getItem('meridian') || '{}'); } catch { return {}; } }, write(o) { try { localStorage.setItem('meridian', JSON.stringify(o)); } catch { /* private window */ } } };
 const S = { quality: 'auto', sound: true, look: 1, ...mem.read() }; const save = () => mem.write(S); if (!Array.isArray(S.seen)) S.seen = [];
 if (!Number.isFinite(S.look) || S.look < .4 || S.look > 2) S.look = 1;
@@ -57,10 +57,11 @@ async function startMuseum(content, man) {
     syncInput();
   }
 
-  let aerial = null; const act = {
+  let aerial = null; const long = {}; const act = {
     lang(l) { S.lang = l; save(); ui.setLang(l); labels?.setLang(l); touch(); },
     zones: () => man.zones, where: () => ({ x: player.pos.x, z: player.pos.z, yaw: player.yaw }),
     settings: () => S, seen: id => seen.has(id),
+    more: e => (long[e.z] ||= D.json(`more/${e.z}.json`).catch(() => { delete long[e.z]; return {}; })).then(t => t[e.id]),
     saw(id) { if (!seen.has(id)) { seen.add(id); S.seen.push(id); save(); } },
     busy(b) { modal = b; syncInput(); },
     kind: id => { const e = man.items[man.itemIx[id]]; return e.flat || e.long ? 'flat' : 'orbit'; },
@@ -278,9 +279,10 @@ async function startMuseum(content, man) {
   try {
     if (!document.createElement('canvas').getContext('webgl2')) throw new Error('webgl2'); if (phone) { D.gfx.max = 1024; D.gfx.surf = 512; } const q = { aniso: phone ? 4 : 8, mirror: .5, probe: phone ? 64 : 128, shadow: phone ? 2048 : 4096, wide: phone ? 0 : 4096, aa: true }; world = new World(view, man, q); window.museum = { world, D, act, get player() { return player; }, get ui() { return ui; } }; player = new Player(world, view); labels = new Labels(world, content, S.lang); world.onDrop = k => labels.drop(k); pictures = new Pictures(world); world.onSleep = z => pictures.release(z); new Cinema(world, content.reel); player.look = S.look; const first = START[man.zones.L ? 'L' : 'P']; world.cam.position.set(first[0], .2, first[1]);
     tune(); player.teleport(...first); resize(); addEventListener('resize', resize); const need = FIRST.reduce((a, z) => a + zoneBytes(z), 0) + (bytes['sky.webp'] || 0) + 6e6; D.progress.on = () => { touch(); if (!entered) ui.loading(Math.min(.99, D.progress.got / need)); };
-    const faces = ['400 20px Marcellus', '400 16px "Noto Sans JP"', '400 16px "Noto Sans SC"', '400 20px "Noto Serif JP"', '400 20px "Noto Serif SC"'].map(f => document.fonts.load(f, 'Aa子館中').catch(() => 0));
-    await Promise.all(FIRST.map(z => world.load(z, 1)));
-    await Promise.all([...faces, grow(world, q), G.uSkyTex.value.ready, new Promise(r => { const t = performance.now(), f = () => D.idle() < 3 || performance.now() - t > 9000 ? r() : setTimeout(f, 80); f(); })]);
+    const faces = ['400 20px Marcellus', '400 16px "Noto Sans JP"', '400 16px "Noto Sans SC"', '400 20px "Noto Serif JP"', '400 20px "Noto Serif SC"'].map(f => document.fonts.load(f, 'Aa子館中').catch(() => 0)); labels.faces = Promise.all(faces);
+    // First what a visitor sees at once: this garden, the ground, the sky. Trees, plants and the other houses follow; on a slow line nobody waits for them longer than some seconds.
+    let begun; world.first = new Promise(r => begun = r); const garden = Promise.all(FIRST.map(z => world.load(z, 1))), land = valley(world, garden); await garden; await Promise.all([faces[0], faces[S.lang === 2 ? 2 : 1], land, G.uSkyTex.value.ready]);
+    const more = Promise.all([grow(world, q), world.land?.rest()]).catch(e => console.warn('garden', e)), since = performance.now(); await Promise.race([Promise.all([more, labels.faces, new Promise(r => { const f = () => D.idle() < 3 || performance.now() - since > 4000 ? r() : setTimeout(f, 80); f(); })]), new Promise(r => setTimeout(r, 4000))]); begun(); world.first = null;
     if (!G.uSkyTex.value.loaded) throw new Error('Missing sky texture');
     if (world.land) { if (world.land.main) world.land.homes = Object.fromEntries(Object.keys(world.land.J.houses).filter(id => id !== 'museum').map(id => [id, `../../${PLACE}${id}/data/`])); player.valley(world.land); player.teleport(...first); if (back?.on) { const z = player.zoneAt(back.x, back.z); if (world.zones[z]?.state !== 2 && !ui.open) await world.load(z, 0).catch(() => {}); } }
     let doorway = null;

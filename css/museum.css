@@ -92,7 +92,10 @@ body.reading #bar { right: 400px; } body.reading #tools button span { display: n
   body.reading #tourbar { left: 50%; bottom: calc(48dvh + 10px); } #tourbar button { padding: 0 11px; } #tourbar span { padding-left: 12px; }
   .sheet > .head { padding-left: 18px; } .sheet .body { padding: 4px 18px 20px; } .find { padding: 0 18px 12px; } .grid { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 18px 12px; } #start { padding: 0; } .plate { padding: 18px 22px 22px; } .plate h1 { margin-top: 10px; }
 }
-@media (max-width: 720px) and (orientation: portrait) { #start { background-position: 50% 50%; } }
+/* on a phone the panel lies over the lower part: the picture is drawn in what is left above it, and stays until the visitor enters */
+@media (max-width: 720px) and (orientation: portrait) { #start, #start.live { background: #2f4a63 url(../data/cover.webp) 62% -8vh / auto 52vh no-repeat; } .plate h1 { font-size: 32px; } }
+/* a low window: the whole panel has to fit */
+@media (min-width: 721px) and (max-height: 820px) { #start { padding: 22px 48px; } .plate { padding: 18px 34px 18px; } .plate h1 { font-size: 42px; margin-top: 10px; } #tag { margin: 12px 0 16px; } .how { margin-top: 10px; } }
 @media (max-height: 480px) {
   .plate h1 { font-size: 34px; } .how { display: none; }
   #panel { height: auto; top: 0; left: auto; width: min(400px, 46vw); }

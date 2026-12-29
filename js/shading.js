@@ -17,7 +17,11 @@ in vec4 color; out vec3 vCol;
 #endif
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec3 uQo, uQs; uniform vec4 uUV; uniform float uNs; uniform mat3 uRot;
 out vec3 vW; out vec3 vN; out vec2 vU; out float vC; out vec3 vO;
-void main() { vO = position.xyz * uQs + uQo; vec4 w = modelMatrix * vec4(position.xyz, 1.); vW = w.xyz; vN = uRot * (normal.xyz * uNs); vU = uv * uUV.zw + uUV.xy; vC = position.w;
+void main() { vO = position.xyz * uQs + uQo; vec4 w = modelMatrix * vec4(position.xyz, 1.);
+#if defined(LEAF) && defined(OUTDOOR)
+  { vec3 p = vO, d = vec3(sin(p.y * 5.3 + p.z * 3.9) + sin(p.z * 8.7 + p.x * 2.1), .7 * (sin(p.x * 4.3 + p.z * 5.9) + sin(p.z * 9.1 - p.x * 7.7)), sin(p.x * 4.7 + p.y * 3.3) + sin(p.x * 9.3 + p.z * 1.7)) * .019; w = modelMatrix * vec4(position.xyz + d / max(uQs, vec3(1e-3)), 1.); } // clipped by hand, never quite straight
+#endif
+  vW = w.xyz; vN = uRot * (normal.xyz * uNs); vU = uv * uUV.zw + uUV.xy; vC = position.w;
 #ifdef LM
   vL = luv;
 #else
@@ -79,6 +83,9 @@ ${AIR}
 uniform mat3 uRot;
 #endif
 #endif
+#ifdef TURF
+uniform mat3 uVi;
+#endif
 vec3 envAt(vec3 R, float rough) { vec3 d = R;
 #ifdef BOXED
   vec3 a = (uBoxB - vW) / R, b = (uBoxA - vW) / R; vec3 m = max(a, b); float t = max(min(min(m.x, m.y), m.z), .01); d = vW + R * t - uBoxC;
@@ -117,6 +124,29 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
 #ifdef VCOL
   alb = pow(vCol, vec3(2.2));
 #endif
+#ifdef TURF
+  { // the lawn of a garden is the meadow of the valley (land.js), only mown: same grass, same place, no seam at the gate
+    vec2 v = (uVi * vec3(vW.xz, 1.)).xy; vec3 big = texture(uMap, v / 23.7).rgb, g = texture(uMap, v / 2.6).rgb; float n = texture(uMap, v / 7.3 + .37).g / .0785, n2 = big.g / .0785, dry = clamp(n * .35 + n2 * .5 - .45, 0., 1.);
+    alb = mix(vec3(.064, .112, .021), vec3(.118, .140, .036), dry) * (g / vec3(.0412, .0785, .0139)) * mix(.80, 1.12, clamp(n2 * .6, 0., 1.)) * TURF; vec2 b = (texture(uNrm, v / 2.6).rg * 2. - 1.) * mat2(uVi); N = normalize(Ng + vec3(b.x, 0., b.y) * .7 * smoothstep(45., 12., length(uEye - vW))); rough = 1.; }
+#endif
+#ifdef LEAF
+  { // clipped hedge: leaves laid on from its three sides, so that they never stretch
+    vec3 f = cross(dFdx(vO), dFdy(vO)), w = abs(f) / max(length(f), 1e-9); w = max(w - .4, 0.); w /= w.x + w.y + w.z; vec2 a = vO.zy / .9, b = vO.xz / .9 + .3, c = vO.xy / .9 + .6; alb = texture(uMap, a).rgb * w.x + texture(uMap, b).rgb * w.y + texture(uMap, c).rgb * w.z;
+    vec2 na = texture(uNrm, a).rg * 2. - 1., nb = texture(uNrm, b).rg * 2. - 1., nc = texture(uNrm, c).rg * 2. - 1.; vec3 t = vec3(0., -na.y, na.x) * w.x + vec3(nb.x, 0., nb.y) * w.y + vec3(nc.x, -nc.y, 0.) * w.z;
+#ifdef TURNED
+    t = uRot * t;
+#endif
+    N = normalize(Ng + t * .75); float k = fbm(vO * 1.1); alb *= mix(vec3(.62, .70, .80), vec3(1.55, 1.34, .92), k) * mix(.92, 1.14, clamp(Ng.y, 0., 1.)); rough = .8; }
+#endif
+#ifdef BOULDER
+  { // weathered stone out of doors: grain, water marks, lichen, and moss where rain stays
+    vec3 p = vO; float n = fbm(p * 1.4 + 3.), n2 = fbm(p * 5.3), gr = noise(p * 46.), l = fbm(p * 2.3 + 21.), l2 = noise(p * 19.); float tx1 = lum(tx) / .072;
+    vec3 dn = fwidth(vN), dp = fwidth(vO); float wild = smoothstep(.06, .30, (dn.x + dn.y + dn.z) / max(dp.x + dp.y + dp.z, 1e-6)); /* a boulder is round, dressed stone is flat */ vec3 dressed = alb * vec3(1.62, 1.55, 1.46) * (.80 + .4 * n2) * mix(.90, 1.10, gr) * (.86 + .28 * n), Nd = N;
+    alb = mix(vec3(.105, .102, .096), vec3(.285, .268, .238), smoothstep(.28, .70, n)) * (.55 + .9 * n2) * mix(.82, 1.18, gr) * mix(1., clamp(tx1, .5, 1.6), .45);
+    float li = smoothstep(.55, .62, l + (l2 - .5) * .16); alb = mix(alb, mix(vec3(.30, .31, .22), vec3(.34, .26, .10), step(.62, noise(p * 3.1 + 5.))) * (.7 + .5 * l2), li * .55);
+    float mo = smoothstep(.45, .68, fbm(p * 1.9 + 40.) + .24 * (Ng.y - .55)) * smoothstep(.1, .7, Ng.y); alb = mix(alb, vec3(.062, .088, .022) * (.6 + .9 * l2), mo * .8);
+    N = normalize(Ng + (vec3(noise(p * 8.), noise(p * 8. + 9.), noise(p * 8. + 17.)) - .5) * .55 + (vec3(noise(p * 29.), noise(p * 29. + 9.), noise(p * 29. + 17.)) - .5) * .5); alb = mix(dressed, alb, wild); N = normalize(mix(Nd, N, wild)); rough = 1.; }
+#endif
 #ifdef STONE
   { cavity = vC * 2. - 1.; float n = fbm(vO * STONE), n2 = noise(vO * STONE * 7.); 
 #if KIND == 0
@@ -135,13 +165,23 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
 #ifdef WATER
   { vec2 q = vW.xz * 1.7; float t = uTime * .55; vec2 w = vec2(noise(vec3(q * 1.3, t)) - .5, noise(vec3(q * 1.3 + 9., t)) - .5) * .06 + vec2(noise(vec3(q * 4.1, t * 1.7)) - .5, noise(vec3(q * 4.1 + 5., t * 1.7)) - .5) * .035; N = normalize(vec3(w.x, 1., w.y)); alb = vec3(.012, .022, .020); rough = .07; }
 #endif
-  float nv = clamp(dot(N, V), 1e-3, 1.); vec3 F0 = mix(vec3(.04), alb, metal); vec3 dif = alb * (1. - metal);
+  float nv = clamp(dot(N, V), 1e-3, 1.); vec3 F0 = mix(vec3(.04), alb, metal); float sheen = 1.;
+#if defined(TURF) || defined(DULL) || defined(BOULDER)
+  sheen = .10; // grass, earth and rough stone break the light up; they do not mirror the sky
+#elif defined(LEAF)
+  sheen = .22;
+#endif
+  vec3 dif = alb * (1. - metal);
   float rel = mix(1., clamp(dot(N, Ld) * .5 + .5, 0., 1.) / max(dot(Ng, Ld) * .5 + .5, .3), k); rel = mix(rel, clamp(dot(N, Ld), 0., 1.) / max(dot(Ng, Ld), .35), k * .6); vec3 Ei = E * clamp(rel, 0., 1.9); vec3 Es = vec3(0.);
 #ifdef OUTDOOR
-  { float c = dot(N, uSun); if (c > 0. && uK.x > .001 && dot(Ng, uSun) > 0.) { float s = sunlit(vW, Ng, 8, 1.); Es = uSunE * (c * s * uK.x); vec3 H = normalize(V + uSun); float a = max(rough * rough, .01), nh = max(dot(N, H), 0.), q = nh * nh * (a * a - 1.) + 1.; vec3 F = F0 + (1. - F0) * pow(1. - max(dot(H, V), 0.), 5.); dif += min(a * a / (PI * q * q) * .25 / max(c * nv, .12) , 60.) * F * PI * step(.001, s); } }
+  { float c = dot(N, uSun); if (c > 0. && uK.x > .001 && dot(Ng, uSun) > 0.) { float s = sunlit(vW, Ng, 8, 1.); Es = uSunE * (c * s * uK.x); vec3 H = normalize(V + uSun); float a = max(rough * rough, .01), nh = max(dot(N, H), 0.), q = nh * nh * (a * a - 1.) + 1.; vec3 F = F0 + (1. - F0) * pow(1. - max(dot(H, V), 0.), 5.); dif += min(a * a / (PI * q * q) * .25 / max(c * nv, .12) , 60.) * F * PI * step(.001, s) * sheen; } }
+#endif
+  float glare = sheen;
+#ifdef OUTDOOR
+  glare *= mix(.16, 1., metal); // the light worked out beforehand comes from the whole sky and many lamps: on stone steps it must not shine like one lamp
 #endif
   vec3 c = dif * (Ei + Es) / PI;
-  { vec3 H = normalize(V + Ld); float a = max(rough * rough, .03), nh = max(dot(N, H), 0.), nl = max(dot(N, Ld), 0.), q = nh * nh * (a * a - 1.) + 1.; vec3 F = F0 + (1. - F0) * pow(1. - max(dot(H, V), 0.), 5.); c += E * k * k * nl / max(dot(Ng, Ld), .4) * min(a * a / (PI * q * q) * .25 / max(nl * nv, .1), 30.) * F; }
+  { vec3 H = normalize(V + Ld); float a = max(rough * rough, .03), nh = max(dot(N, H), 0.), nl = max(dot(N, Ld), 0.), q = nh * nh * (a * a - 1.) + 1.; vec3 F = F0 + (1. - F0) * pow(1. - max(dot(H, V), 0.), 5.); c += E * k * k * nl / max(dot(Ng, Ld), .4) * min(a * a / (PI * q * q) * .25 / max(nl * nv, .1), 30.) * F * glare; }
 #ifdef VELVET
   c += alb * E * .55 * pow(1. - nv, 3.);
 #endif
@@ -160,7 +200,7 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
 #ifdef PRINT
     F *= .08; // matt paper: a sheen would grey the ink
 #endif
-    c += L * F * oc; }
+    c += L * F * oc * sheen; }
 #ifdef GLASS
   { float f = .04 + .96 * pow(1. - nv, 5.); vec3 L = uEnvOn > .5 ? envAt(reflect(-V, N), .06) : vec3(0.); o = finish(L * f * .8, 1.); float al = clamp(f * .7 + .015, 0., .75); o = vec4(o.rgb * step(.0, 1.), al); if (uOut < .5) o = vec4(L * f, al); return; }
 #endif
@@ -177,6 +217,8 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
   o = finish(c, 1.);
 #endif
 }`;
+// what grows or lies about in a garden has its own surface; kinds as the shader knows them
+export const grown = (m, open, planar) => m === 'hedge' ? { LEAF: 1 } : !open ? {} : m === 'grass' ? { TURF: '1.' } : m === 'moss' ? { TURF: 'vec3(.70, .80, .85)' } : m === 'granite' && !planar ? { BOULDER: 1 } : /^(leafgrass|soil|gravel|earth|pebble)/.test(m) ? { DULL: 1 } : {};
 const U0 = () => ({ uMap: { value: WHITE }, uNrm: { value: FLAT }, uTint: { value: new T.Vector3(1, 1, 1) }, uM: { value: new T.Vector4(.8, 0, 1, 0) }, uGrey: { value: 0 }, uGlow: { value: 0 }, uQo: { value: new T.Vector3() }, uQs: { value: new T.Vector3(1, 1, 1) }, uUV: { value: new T.Vector4(0, 0, 1, 1) }, uR: { value: new T.Vector2(1, 1) }, uNs: { value: 1 }, uRot: { value: new T.Matrix3() } });
 const dbg = +new URLSearchParams(globalThis.location?.search).get('dbg'); export function make(defines, own, zone) { defines = Object.fromEntries(Object.entries(defines).sort()); /* same set, same program */ if (dbg) defines.DEBUG = dbg; const u = { ...U0(), ...zone.u, ...own }; /* own last: vertex-lit things carry their own light range */ for (const k in G) u[k] = G[k]; return new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERT, fragmentShader: FRAG, defines, uniforms: u }); }
 export const zoneUniforms = (z, id) => { const [x0, z0, x1, z1] = z.rect, open = z.open; const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, y = Math.min(2.6, z.h * .42); return { uLd: { value: LIT }, uLe: { value: BLACK }, uLn: { value: UP }, uR: { value: new T.Vector2(z.lm.rd, z.lm.re) }, uEnv: { value: blackCube }, uEnvE: { value: 1 }, uEnvMip: { value: 6 }, uBoxA: { value: new T.Vector3(x0, 0, z0) }, uBoxB: { value: new T.Vector3(x1, z.h, z1) }, uBoxC: { value: new T.Vector3(cx, y, cz) }, uG: { value: 1 }, uRect: { value: new T.Vector4(-9, -9, 9, 9) } }; };

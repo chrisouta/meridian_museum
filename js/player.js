@@ -1,5 +1,5 @@
 // The visitor: walking, looking, stepping up to a work, and moving around it
-import * as T from '../vendor/three.js';
+import * as T from '../vendor/three.js'; import { Picker } from './pick.js';
 const V3 = T.Vector3, EYE = 1.62, R = .3, UP = new V3(0, 1, 0);
 // works that look best from a particular side: a = compass angle, b = height angle, k = distance factor
 const SIDE = { m316611: { a: -1.98, b: .1 }, 'bell-x1': { a: -1.75, b: -.2, k: .9 }, chandra: { a: 2.2, b: -.25, k: .62 }, discovery: { a: -.5, b: -.16, k: .85 }, 'wright-flyer': { a: .5, b: -.1, k: .85 }, hotei: { k: 1.15, b: .12 }, columbia: { a: -.5, b: .1 }, triceratops: { a: 1.0, b: .1 }, mammoth: { a: .45 } };
@@ -212,7 +212,7 @@ export class Player {
       if (ptr.size === 2 && this.mode === 'inspect') { const [a, b] = [...ptr.values()], l = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) this.zoom(pinch / l); pinch = l; return; }
       if (p.move < 4) return; if (this.hover) { this.hover = null; this.onHover(null); } /* no name tag while turning */ if (this.mode === 'inspect') this.drag(dx, dy); else this.turn(-dx * .0042, -dy * .0042);
     });
-    const up = e => { const p = ptr.get(e.pointerId); if (!p) return; ptr.delete(e.pointerId); pinch = 0; if (p.stick) this.stick = { x: 0, y: 0 }; if (this.enabled && e.type === 'pointerup' && p.move < 7 && performance.now() - p.t < 500) this.pick(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); };
+    const up = e => { const p = ptr.get(e.pointerId); if (!p) return; ptr.delete(e.pointerId); pinch = 0; if (p.stick) this.stick = { x: 0, y: 0 }; if (this.enabled && e.type === 'pointerup' && p.move < 7 && performance.now() - p.t < (e.pointerType === 'mouse' ? 4000 : 900)) this.pick(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); };
     d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up); d.addEventListener('lostpointercapture', up);
     d.addEventListener('pointerleave', () => { this.hover = null; this.onHover(null); });
     d.addEventListener('wheel', e => { if (!this.enabled) return; e.preventDefault(); const k = clamp(e.deltaY * (e.deltaMode ? 18 : 1), -240, 240); if (this.mode === 'inspect') this.zoom(Math.exp(k * .0016)); else { this.fovT = clamp((this.fovT || this.fov) * Math.exp(k * .0009), 26, 72); this.moved = 1; } }, { passive: false });
@@ -220,22 +220,26 @@ export class Player {
   turn(a, b) { const k = this.look * (this.fov / 62); this.yaw = wrapA(this.yaw - a * k); this.pitch = clamp(this.pitch - b * k, -1.35, 1.35); this.moved = 1; }
 
   // ---- choosing a work
-  hit(nx, ny, far = 30) {
-    const c = this.w.cam, o = c.position, dir = new V3(nx, ny, .5).unproject(c).sub(o).normalize(); let best = null, bt = far; const vis = this.w.vis; if (!vis) return null;
-    const wall = this.block(o, dir, far);
-    for (const e of this.w.man.items) {
-      if (!vis.has(e.z)) continue; let t = null;
-      if (e.film && this.w.cinema && this.w.cinema.now !== e.id) { /* the screen shows one film at a time */ }
-      else if (e.path) { for (const g of e.path) { const dn = dir.x * g.n[0] + dir.z * g.n[2]; if (dn > -.03) continue; const q = ((g.c[0] - o.x) * g.n[0] + (g.c[2] - o.z) * g.n[2]) / dn, x = o.x + dir.x * q - g.c[0], y = o.y + dir.y * q - g.c[1], z = o.z + dir.z * q - g.c[2]; if (q > 0 && Math.hypot(x, z) < g.w / 2 && Math.abs(y) < e.h / 2 + .06 && (t == null || q < t)) { t = q; e.at = x * g.r[0] + z * g.r[2] + g.w / 2 + g.s; } } }
-      else if (e.flat && !e.curved) { const dn = dir.x * e.n[0] + dir.y * e.n[1] + dir.z * e.n[2]; if (dn < -.03) { const q = ((e.c[0] - o.x) * e.n[0] + (e.c[1] - o.y) * e.n[1] + (e.c[2] - o.z) * e.n[2]) / dn; const x = o.x + dir.x * q - e.c[0], y = o.y + dir.y * q - e.c[1], z = o.z + dir.z * q - e.c[2]; const s = Math.hypot(x, z) * (Math.abs(x * e.n[2] - z * e.n[0]) > 0 ? 1 : 0); if (q > 0 && s < e.w / 2 + .08 && Math.abs(y) < e.h / 2 + .08) t = q; } }
-      else { const w = e.long && !e.ceil || e.curved || e.floor || e.kind === 'screen' ? 0 : Math.max(e.w, e.kind === 'skeleton' || e.hung ? e.d * .4 : 0) / 2, ax = Math.abs(e.n[0]) > .7; const L = e.w / 2, hy = e.floor ? .1 : e.long ? .12 : e.h / 2, hx = e.ceil ? e.h / 2 : w || (e.floor ? (ax ? e.h / 2 : L) : ax ? .5 : L), hz = e.ceil ? e.w / 2 : w || (e.floor ? (ax ? L : e.h / 2) : ax ? L : .5); t = slab(o, dir, e.c[0] - hx, e.c[1] - hy, e.c[2] - hz, e.c[0] + hx, e.c[1] + hy, e.c[2] + hz); }
-      if (t == null && e.label) { const l = e.label.c, x = l[0] - o.x, y = l[1] - o.y, z = l[2] - o.z, q = x * dir.x + y * dir.y + z * dir.z; if (q > 0 && q < 9 && x * x + y * y + z * z - q * q < .035) t = q; }
-      if (t != null && t > 0 && t < bt && t < wall + .35) { bt = t; best = e; }
-    }
-    return best && { e: best, t: bt };
+  // exactly the work one sees there (pick.js); its card; a work a few pixels beside; then the space a work takes up with its frame, case or pedestal, as far as nothing else stands before it
+  hit(nx, ny, far = 30, s = null) {
+    const w = this.w, items = w.man.items, vis = w.vis; if (!vis) return null; const c = w.cam, o = c.position, dir = new V3(nx, ny, .5).unproject(c).sub(o).normalize();
+    s ||= (this.picker ||= new Picker(w)).at(nx, ny); if (s.n) { const e = items[s.n - 1]; if (e.path) this.space(e, o, dir); return s.d < far ? { e, t: s.d } : null; } let best = null, bt = Math.min(far, s.d + .35);
+    for (const e of items) if (e.label && vis.has(e.z)) { const l = e.label.c, x = l[0] - o.x, y = l[1] - o.y, z = l[2] - o.z, q = x * dir.x + y * dir.y + z * dir.z; if (q > 0 && q < Math.min(9, s.d + .25) && x * x + y * y + z * z - q * q < .026 && q < bt) { bt = q; best = e; } }
+    if (best) return { e: best, t: bt }; if (s.near && s.nd < far) return { e: items[s.near - 1], t: s.nd };
+    for (const e of items) { if (!vis.has(e.z) || e.film && w.cinema?.now !== e.id) continue; const t = this.space(e, o, dir); if (t != null && t > 0 && t < bt) { bt = t; best = e; } }
+    if (best) return { e: best, t: bt }; if (this.mode !== 'walk' || s.d > Math.min(far, 9)) return null;
+    // the pedestal, the case or the shelf under a work
+    const x = o.x + dir.x * s.d, y = o.y + dir.y * s.d, z = o.z + dir.z * s.d; let bd = 1; for (const e of items) { if (!vis.has(e.z) || e.flat || e.path || e.hung || e.long) continue; const b = e.box, r = Math.max(.3, b ? Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2 : e.w / 2) + .16, q = Math.hypot(x - e.c[0], z - e.c[2]) / r; if (q < bd && y > .12 && y < (b ? b.max.y : e.c[1] + e.h / 2) + .1) { bd = q; best = e; } }
+    return best && { e: best, t: s.d };
   }
-  block(o, d, far) { let b = far; for (const c of this.bounds) if (c.t === 'b' && Math.max(c.a[2], c.a[3]) > 1.7 && Math.min(c.a[2], c.a[3]) < .4) { const [cx, cz, hw, hd, ry] = c.a, co = Math.cos(ry), si = Math.sin(ry), x = o.x - cx, z = o.z - cz; const t = slab({ x: x * co - z * si, y: o.y, z: x * si + z * co }, { x: d.x * co - d.z * si, y: d.y, z: d.x * si + d.z * co }, -hw, 0, -hd, hw, 2.6, hd); if (t != null && t > 0 && t < b) b = t; } return b; }
-  pick(nx, ny) { if (this.mode === 'fly') return; const h = this.hit(nx, ny, this.mode === 'walk' ? 26 : 40); if (h) this.onPick(h.e); else if (this.mode === 'inspect') this.onPick(null); }
+  // where a line of sight meets the space of a work, in metres
+  space(e, o, dir) { let t = null;
+    if (e.path) { for (const g of e.path) { const dn = dir.x * g.n[0] + dir.z * g.n[2]; if (dn > -.03) continue; const q = ((g.c[0] - o.x) * g.n[0] + (g.c[2] - o.z) * g.n[2]) / dn, x = o.x + dir.x * q - g.c[0], y = o.y + dir.y * q - g.c[1], z = o.z + dir.z * q - g.c[2]; if (q > 0 && Math.hypot(x, z) < g.w / 2 && Math.abs(y) < e.h / 2 + .06 && (t == null || q < t)) { t = q; e.at = x * g.r[0] + z * g.r[2] + g.w / 2 + g.s; } } }
+    else if (e.flat && !e.curved) { const dn = dir.x * e.n[0] + dir.y * e.n[1] + dir.z * e.n[2]; if (Math.abs(dn) > .03) { const q = ((e.c[0] - o.x) * e.n[0] + (e.c[1] - o.y) * e.n[1] + (e.c[2] - o.z) * e.n[2]) / dn; const x = o.x + dir.x * q - e.c[0], y = o.y + dir.y * q - e.c[1], z = o.z + dir.z * q - e.c[2]; if (q > 0 && Math.hypot(x, z) < e.w / 2 + .08 && Math.abs(y) < e.h / 2 + .08) t = q; } }
+    else if (e.box) { const { min: a, max: b } = e.box; t = slab(o, dir, a.x - .05, a.y - .05, a.z - .05, b.x + .05, b.y + .05, b.z + .05); }
+    else { const w = e.long && !e.ceil || e.curved || e.floor || e.kind === 'screen' ? 0 : Math.max(e.w, e.kind === 'skeleton' || e.hung ? e.d * .4 : 0) / 2, ax = Math.abs(e.n[0]) > .7; const L = e.w / 2, hy = e.floor ? .1 : e.long ? .12 : e.h / 2, hx = e.ceil ? e.h / 2 : w || (e.floor ? (ax ? e.h / 2 : L) : ax ? .5 : L), hz = e.ceil ? e.w / 2 : w || (e.floor ? (ax ? L : e.h / 2) : ax ? L : .5); t = slab(o, dir, e.c[0] - hx, e.c[1] - hy, e.c[2] - hz, e.c[0] + hx, e.c[1] + hy, e.c[2] + hz); }
+    return t; }
+  pick(nx, ny) { const h = this.hit(nx, ny, 45); if (this.mode === 'fly') { this.next = h?.e; return; } if (h) this.onPick(h.e); else if (this.mode === 'inspect') this.onPick(null); }
 
   // ---- stepping up to a work
   frameFor(e) {
@@ -300,12 +304,12 @@ export class Player {
       const g = this.ground(this.pos.x, this.pos.z); if (Math.abs(g - this.pos.y) > 1e-4) { this.pos.y += (g - this.pos.y) * Math.min(1, dt * 14); this.moved = 1; }
       const ft = this.fovT || 62; if (Math.abs(ft - this.fov) > .02) { this.fov += (ft - this.fov) * Math.min(1, dt * 10); this.moved = 1; } if (l && this.fovT && this.fovT < 62) this.fovT = Math.min(62, this.fovT + dt * 40);
       const q = this.walkPose(); c.position.copy(q.p); if (!this.reduced && v > .4) c.position.y += Math.sin(this.step / .78 * Math.PI * 2) * .011; c.quaternion.copy(q.q); this.shiftNow = [0, 0];
-    } else if (this.mode === 'fly') { const F = this.F; F.t = Math.min(1, F.t + dt / F.T); const e = ease(F.t), g = F.to(); c.position.lerpVectors(F.p, g.p, e); c.quaternion.slerpQuaternions(F.q, g.q, e); this.fov = F.f + (F.fov - F.f) * e; c.zoom = F.zoom + ((this.I?.fit || 1) - F.zoom) * e; const b = this.shift || [0, 0]; this.shiftNow = [F.s[0] + (b[0] - F.s[0]) * e, F.s[1] + (b[1] - F.s[1]) * e]; this.moved = 1; if (F.t >= 1) { this.mode = F.mode; this.fovT = 0; this.F = null; } }
+    } else if (this.mode === 'fly') { const F = this.F; F.t = Math.min(1, F.t + dt / F.T); const e = ease(F.t), g = F.to(); c.position.lerpVectors(F.p, g.p, e); c.quaternion.slerpQuaternions(F.q, g.q, e); this.fov = F.f + (F.fov - F.f) * e; c.zoom = F.zoom + ((this.I?.fit || 1) - F.zoom) * e; const b = this.shift || [0, 0]; this.shiftNow = [F.s[0] + (b[0] - F.s[0]) * e, F.s[1] + (b[1] - F.s[1]) * e]; this.moved = 1; if (F.t >= 1) { this.mode = F.mode; this.fovT = 0; this.F = null; const e = this.next; this.next = null; if (e && e !== this.I?.e) this.onPick(e); } }
     else if (this.mode === 'inspect') { const I = this.I; if (this.enabled) { const kx = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0), ky = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0); if (kx) this.drag(-kx * 420 * dt, 0); if (ky) this.zoom(Math.exp(-ky * dt * 1.1)); } const g = this.pose(I), a = this.reduced ? 1 : 1 - Math.exp(-dt * 11); if (Math.abs(c.zoom - I.fit) > .0001 || c.position.distanceToSquared(g.p) > 1e-9 || 1 - Math.abs(c.quaternion.dot(g.q)) > 1e-9) this.moved = 1; c.position.lerp(g.p, this.crossesDisplay(g.p) ? 1 : a); c.zoom += (I.fit - c.zoom) * a; c.quaternion.slerp(g.q, a); const b = this.shift || [0, 0]; this.shiftNow = b; }
     if (this.mode === 'walk') c.zoom = 1;
     c.near = this.I && this.mode !== 'walk' ? clamp(this.I.d * .18, .003, .09) : .10; /* a coin is looked at from a few centimetres away */ if (Math.abs(c.fov - this.fov) > 1e-3) { c.fov = this.fov; } const [sx, sy] = this.shiftNow || [0, 0]; const W = innerWidth, H = innerHeight; if (Math.abs(sx) + Math.abs(sy) > .001) c.setViewOffset(W, H, sx * W / 2, sy * H / 2, W, H); else if (c.view?.enabled) c.clearViewOffset(); c.updateProjectionMatrix();
     const z = this.zoneAt(c.position.x, c.position.z); if (z !== this.zone) { this.zone = z; this.onZone(z); }
-    if (this.hover && this.mode === 'walk') { if (this.moved || this.hover !== this.lastHover) { this.lastHover = this.hover; this.onHover(this.hit(this.hover[0], this.hover[1], 16)); } } else if (document.pointerLockElement === this.dom && this.mode === 'walk') { if (this.moved) this.onHover(this.hit(0, 0, 9), true); }
+    const hand = this.mode === 'walk' ? document.pointerLockElement === this.dom ? 2 : this.hover ? 1 : 0 : 0; if (hand && (this.moved || this.hover !== this.lastHover)) this.stale = 1; if (hand && this.stale && performance.now() > (this.tagAt || 0)) { this.stale = 0; this.tagAt = performance.now() + 110; this.lastHover = this.hover; const [nx, ny] = hand > 1 ? [0, 0] : this.hover; (this.picker ||= new Picker(this.w)).ask(nx, ny).then(s => { if (!s) this.stale = 1; else if (this.mode === 'walk' && (hand > 1 || this.hover)) this.onHover(this.hit(nx, ny, hand > 1 ? 9 : 16, s), hand > 1); }); }
   }
   // the work the visitor is standing in front of
   facing() { const c = this.w.cam, d = new V3(0, 0, -1).applyQuaternion(c.quaternion); let best = null, bs = .55; for (const e of this.w.man.items) { if (e.z !== this.zone || e.path || e.film && this.w.cinema?.now !== e.id) continue; const x = e.c[0] - c.position.x, y = (e.c[1] - c.position.y) * .4, z = e.c[2] - c.position.z, l = Math.hypot(x, y, z), lim = e.hung ? 11 : Math.max(3.2, Math.max(e.w, e.h) * 1.7); if (l > lim) continue; if (e.flat && !e.curved && x * e.n[0] + z * e.n[2] > 0) continue; const s = (x * d.x + y * d.y + z * d.z) / l - l / lim * .28; if (s > bs) { bs = s; best = e; } } return best; }

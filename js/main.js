@@ -147,13 +147,13 @@ async function startMuseum(content, man) {
     // the aerial map: its picture, where the houses stand in it, and where the visitor is (m: the camera that took the picture)
     valley: () => { const v = world.land; if (!v?.J) return null; const base = new URL('data/' + v.base, location.href).href; return { base, map: aerial ||= fetch(base + 'map.json').then(r => r.json()), at: m => { const p = player.pos, z = player.zone, [x, y] = v.main || z === 'L' ? [p.x, p.z] : v.toValley(p.x, p.z), h = v.heightAt(x, y) + 1; if (v.main && z !== 'L' && z !== 'P') return null; const w = m[3] * x + m[7] * h + m[11] * y + m[15]; return [(m[0] * x + m[4] * h + m[8] * y + m[12]) / w / 2 + .5, .5 - (m[1] * x + m[5] * h + m[9] * y + m[13]) / w / 2]; } }; },
     // to the garden gate of a house
-    gate(id) { const v = world.land, main = id === 'museum'; if (id === v.here) return act.room('P'); const H = v.J.houses[id], q = main ? START.L.map((a, i) => i === 0 ? 0 : a) : [...v.of(id, 0, 73), H.t, .04]; if (v.main) return trip('L', () => { act.close(); player.teleport(...q); player.update(0); }); return leave({ id: 'museum', there: q, back: [player.pos.x, player.pos.z, player.yaw, 0] }); } };
+    gate(id) { const v = world.land, main = id === 'museum'; if (id === v.here) return act.room('P'); const H = v.J.houses[id], q = main ? START.L.map((a, i) => i === 0 ? 0 : a) : [...v.of(id, 0, 73), H.t, .04]; if (v.main) { const near = !main && v.homes?.[id] && v.far?.[id]; world.soon = near ? id : null; /* its real front is fetched before anything else */ return trip('L', () => { act.close(); player.teleport(...q); player.update(0); }, null, near && world.guest(id, v.homes[id], v.far[id].M, 1)).finally(() => { if (world.soon === id) world.soon = null; }); } return leave({ id: 'museum', there: q, back: [player.pos.x, player.pos.z, player.yaw, 0] }); } };
   ui = new UI(content, S.lang, act); const touch = () => { dirty = performance.now() + 500; };
   const hash = h => { try { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch { /* embedded */ } };
   const frames = n => new Promise(r => { const f = () => { dirty = performance.now() + 200; n-- > 0 ? requestAnimationFrame(f) : r(); }; f(); }); const snap = () => { world.adapt = undefined; touch(); };
   // Only the latest destination can move the visitor or unlock the controls.
   // Leave the current work and tour intact until the destination is ready.
-  async function trip(z, arrive, work) {
+  async function trip(z, arrive, work, also) {
     const ticket = ++transition;
     busy = true;
     world.goal = z;
@@ -163,7 +163,7 @@ async function startMuseum(content, man) {
     try {
       await pause(player.reduced ? 20 : 260);
       if (ticket !== transition) return false;
-      if (z) await ready(z, ticket, work);
+      if (z) await ready(z, ticket, work); if (also) await Promise.race([also, pause(2500)]);
       if (ticket !== transition) return false;
       arrive();
       snap();
@@ -277,7 +277,7 @@ async function startMuseum(content, man) {
   view.addEventListener('webglcontextlost', e => { e.preventDefault(); const n = back && Date.now() - back.at < 30000 ? back.n + 1 : 1; if (n > 3) return failed(new Error('WebGL context lost repeatedly'), content.ui.fail); /* it keeps happening */ try { sessionStorage.setItem(BACK, JSON.stringify({ n, at: Date.now(), on: entered, x: player?.pos.x, z: player?.pos.z, yaw: player?.yaw, pitch: player?.pitch })); } catch { if (!entered) return failed(new Error('WebGL context lost'), content.ui.fail); } if (entered) ui.hint('WebGL', 4000); setTimeout(() => location.reload(), entered ? 600 : 50); });
 
   try {
-    if (!document.createElement('canvas').getContext('webgl2')) throw new Error('webgl2'); if (phone) { D.gfx.max = 1024; D.gfx.surf = 512; } const q = { aniso: phone ? 4 : 8, mirror: .5, probe: phone ? 64 : 128, shadow: phone ? 2048 : 4096, wide: phone ? 0 : 4096, aa: true }; world = new World(view, man, q); window.museum = { world, D, act, get player() { return player; }, get ui() { return ui; } }; player = new Player(world, view); labels = new Labels(world, content, S.lang); world.onDrop = k => labels.drop(k); pictures = new Pictures(world); world.onSleep = z => pictures.release(z); new Cinema(world, content.reel); player.look = S.look; const first = START[man.zones.L ? 'L' : 'P']; world.cam.position.set(first[0], .2, first[1]);
+    if (!document.createElement('canvas').getContext('webgl2')) throw new Error('webgl2'); if (phone) { D.gfx.max = 1024; D.gfx.surf = 512; } const q = { aniso: phone ? 4 : 8, mirror: .5, probe: phone ? 64 : 128, shadow: phone ? 2048 : 4096, wide: phone ? 0 : 4096, aa: true }; world = new World(view, man, q); window.museum = { world, D, act, get player() { return player; }, get labels() { return labels; }, get ui() { return ui; } }; player = new Player(world, view); labels = new Labels(world, content, S.lang); world.onDrop = k => labels.drop(k); pictures = new Pictures(world); world.onSleep = z => pictures.release(z); new Cinema(world, content.reel); player.look = S.look; const first = START[man.zones.L ? 'L' : 'P']; world.cam.position.set(first[0], .2, first[1]);
     tune(); player.teleport(...first); resize(); addEventListener('resize', resize); const need = FIRST.reduce((a, z) => a + zoneBytes(z), 0) + (bytes['sky.webp'] || 0) + 6e6; D.progress.on = () => { touch(); if (!entered) ui.loading(Math.min(.99, D.progress.got / need)); };
     const faces = ['400 20px Marcellus', '400 16px "Noto Sans JP"', '400 16px "Noto Sans SC"', '400 20px "Noto Serif JP"', '400 20px "Noto Serif SC"'].map(f => document.fonts.load(f, 'Aa子館中').catch(() => 0)); labels.faces = Promise.all(faces);
     // First what a visitor sees at once: this garden, the ground, the sky. Trees, plants and the other houses follow; on a slow line nobody waits for them longer than some seconds.

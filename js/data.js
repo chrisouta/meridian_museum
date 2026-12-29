@@ -129,4 +129,4 @@ export function texture(path, { srgb = false, repeat = false, mips = true, pri =
   return t;
 }
 const px = (r, g, b, a = 255, srgb) => { const t = new T.DataTexture(new Uint8Array([r, g, b, a]), 1, 1); t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.needsUpdate = true; return t; };
-export const WHITE = px(255, 255, 255, 255, true), FLAT = px(128, 128, 255), GREY = px(150, 146, 138, 255, true), BLACK = px(0, 0, 0), LIT = px(90, 88, 84), UP = px(128, 200, 128);
+export const WHITE = px(255, 255, 255, 255, true), FLAT = px(128, 128, 255), GREY = px(150, 146, 138, 255, true), BLACK = px(0, 0, 0), LIT = px(90, 88, 84), UP = px(128, 200, 128), CLEAR = px(128, 124, 116, 0, true);

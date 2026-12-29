@@ -12,7 +12,7 @@ export class Player {
   constructor(world, dom) {
     this.w = world; this.dom = dom; this.pos = new V3(0, -1.5, 79); this.yaw = 0; this.pitch = .06; this.vel = new V3(); this.eye = EYE; this.keys = new Set(); this.stick = { x: 0, y: 0 }; this.look = 1; this.mode = 'walk'; this.fov = 62; this.step = 0; this.enabled = false; this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.onStep = () => {}; this.onPick = () => {}; this.onHover = () => {}; this.onZone = () => {}; this.onLeave = () => {}; this.moved = 1; this.panel = { x: 0, y: 0 };
-    this.shapes = world.man.walk.map(s => this.prepare(s)); this.bounds = world.man.colliders; this.doors = Object.fromEntries(world.man.portals.map(p => [p.id, p])); this.zone = 'P'; this.measure(); this.bind();
+    this.shapes = world.man.walk.map(s => this.prepare(s)); this.join(); this.bounds = world.man.colliders; this.doors = Object.fromEntries(world.man.portals.map(p => [p.id, p])); this.zone = 'P'; this.measure(); this.bind();
   }
 
   // exact bounds of every scanned object, so small things fill the view
@@ -128,6 +128,12 @@ export class Player {
     const o = { ...s, m: [R, R, R, R] }; if (s.t === 'd') { o.m = s.ax === 'z' ? [R, 0, R, 0] : [0, R, 0, R]; return o; }
     if (s.t !== 'r') return o; const [a, b, c, d] = s.a; const inside = (x, z) => all.some(q => q !== s && q.z === s.z && q.t === 'r' && x > q.a[0] && x < q.a[2] && z > q.a[1] && z < q.a[3]); const mx = (a + c) / 2, mz = (b + d) / 2, e = .15;
     if (inside(a - e, mz)) o.m[0] = 0; if (inside(mx, b - e)) o.m[1] = 0; if (inside(c + e, mz)) o.m[2] = 0; if (inside(mx, d + e)) o.m[3] = 0; return o;
+  }
+  // A doorway must reach onto the floor of both rooms over its whole width. Where a round wall draws back from it there would be a crack a few centimetres wide, which nobody can cross who walks in small steps (a fast screen).
+  join() {
+    const on = (x, z) => this.shapes.some(s => s.t !== 'd' && (q => Math.abs(q[0] - x) + Math.abs(q[1] - z) < 1e-6)(this.nearest(s, x, z)));
+    for (const s of this.shapes) { if (s.t !== 'd') continue; const k = s.ax === 'z' ? 1 : 0, lo = s.a[1 - k] + R, hi = s.a[3 - k] - R, a = s.a = [...s.a];
+      for (const [i, way] of [[k, -1], [k + 2, 1]]) for (let e = 0; e <= 1; e += .05) { const v = a[i] + way * (e - .12); if (![0, .25, .5, .75, 1].every(u => { const w = lo + (hi - lo) * u; return k ? on(w, v) : on(v, w); })) continue; a[i] += way * e; break; } }
   }
   // ---- the valley: ground, bridge, steps and quay from land.js, and the gardens of the other houses, each in its own measures
   valley(land) {

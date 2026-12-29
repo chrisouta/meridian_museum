@@ -4,21 +4,35 @@ export const BASE = new URL('../data/', import.meta.url);
 export const progress = { got: 0, want: 0, on: () => {} };
 // For hosting, the shapes of a room travel in one bundle and small pictures on image sheets (tools/pack/bundle.mjs). `raw` and `bitmap` hide the difference.
 const inside = {}, open = {}, cut = {}, sheets = {}; export function bundles(B = {}, C = {}) { for (const name in B) { let off = 0; for (const [path, len] of B[name]) { inside[path] = { name, off, len, n: B[name].length }; off += len; } } for (const name in C) for (const [path, x, y, w, h, len] of C[name]) cut[path] = { name, x, y, w, h, len, n: C[name].length }; }
-async function get(path, read = r => r.arrayBuffer()) {
+// Reads a file. A slow line may take as long as it needs: only when nothing has arrived for a while is the attempt given up and made again.
+const QUIET = 25000; export const flow = new Map(); // bytes that have arrived of the files on their way
+async function get(path) {
   for (let i = 0; ; i++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000);
+    const controller = new AbortController(); let timer;
+    const alive = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(), QUIET); };
+    alive();
     try {
       const r = await fetch(new URL(path, BASE), {
         signal: controller.signal,
         cache: path.endsWith('.json') ? 'no-cache' : 'default'
       });
       if (!r.ok) throw new Error(path + ' ' + r.status);
-      return await read(r);
+      if (!r.body) return await r.arrayBuffer();
+      const parts = [], reader = r.body.getReader(); let n = 0;
+      for (;;) {
+        alive();
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value); flow.set(path, n += value.byteLength);
+      }
+      const all = new Uint8Array(n); n = 0;
+      for (const p of parts) { all.set(p, n); n += p.byteLength; }
+      return all.buffer;
     } catch (e) {
       if (i >= 2) throw e;
     } finally {
-      clearTimeout(timeout);
+      clearTimeout(timer);
+      flow.delete(path);
     }
     await new Promise(resolve => setTimeout(resolve, 600 * (i + 1) ** 2));
   }
@@ -40,8 +54,9 @@ export async function shapes(path, list, model, expected) {
     if (buf.byteLength !== expected) throw new Error('Room data out of date: ' + path);
   }
   if (helper()) try { return await ask({ buf, list, model }); } catch (e) { console.warn(e.message); } const u8 = await inflate(buf), out = []; let t = performance.now(); for (const e of list) { out.push(shape(u8, e, model)); if (performance.now() - t > 5) { await new Promise(r => setTimeout(r)); t = performance.now(); } } return out; }
-export const json = path => get(path, r => r.json());
-const queue = []; let busy = 0; const pump = () => { while (busy < 6 && queue.length) { const q = queue.shift(); busy++; q.run().then(q.ok, q.no).finally(() => { busy--; pump(); }); } };
+export const json = async path => JSON.parse(new TextDecoder().decode(await get(path)));
+// While a visitor waits at a door, work less urgent than `only` is not started: the room gets the whole line.
+const queue = []; let busy = 0, only = Infinity; export const first = pri => { only = pri; pump(); }; const pump = () => { while (busy < 6 && queue.length && queue[0].pri <= only) { const q = queue.shift(); busy++; q.run().then(q.ok, q.no).finally(() => { busy--; pump(); }); } };
 function enqueue(job) {
   let i = queue.length;
   while (i && queue[i-1].pri > job.pri) i--;
@@ -50,7 +65,7 @@ function enqueue(job) {
 }
 export const later = (pri, run, owner) => new Promise((ok, no) => enqueue({pri, run, owner, ok, no}));
 // Reorder waiting work. In-flight requests keep their promise and are never restarted.
-function promote(owner, pri) {
+export function promote(owner, pri) {
   const i = queue.findIndex(q => q.owner === owner && q.pri > pri);
   if (i < 0) return;
   const [job] = queue.splice(i, 1);

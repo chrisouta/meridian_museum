@@ -240,7 +240,8 @@ async function startMuseum(content, man) {
     if (m > 24 && scale > .5) { if (now - grew < 15000) wait = Math.min(wait * 4, 6e5); hold = now + wait; if (m > 34 && world.q.mirror > .3) world.q.mirror = .3; else if (m > 45 && world.q.mirror) { world.q.mirror = 0; G.uMirrorOn.value = 0; } else scale = Math.max(.5, scale * (m > 40 ? .75 : .87)); refit = true; } else if (m < 17.4 && scale < 1 && now > hold) { scale = Math.min(1, scale * 1.15); grew = now; refit = true; } }
 
   let atDoor = null, look = 0; const PLACE = 'meridian_';
-  const SOON = ['This museum opens soon.', 'この館はまもなく開館します。', '本馆即将开放。']; function note(t) { let n = $('note'); if (!n) { n = document.createElement('p'); n.id = 'note'; n.setAttribute('role', 'status'); document.body.append(n); } n.lang = LANG[S.lang]; n.textContent = t; n.classList.add('on'); clearTimeout(note.t); note.t = setTimeout(() => n.classList.remove('on'), 4000); }
+  const ARRIVING = ['# is still loading', '「#」を読み込んでいます', '「#」正在载入'];
+const SOON = ['This museum opens soon.', 'この館はまもなく開館します。', '本馆即将开放。']; function note(t) { let n = $('note'); if (!n) { n = document.createElement('p'); n.id = 'note'; n.setAttribute('role', 'status'); document.body.append(n); } n.lang = LANG[S.lang]; n.textContent = t; n.classList.add('on'); clearTimeout(note.t); note.t = setTimeout(() => n.classList.remove('on'), 4000); }
   // ---- a door to another museum opens its page; whoever comes back stands in front of the door again
   const online = async url => { try { return (await fetch(new URL(url, location.href), { method: 'HEAD' })).status !== 404; } catch { return true; /* no network: the browser says so itself */ } };
   async function visit(url) { if (await online(url)) location.assign(new URL(url, location.href)); else note(SOON[S.lang]); }
@@ -294,14 +295,16 @@ async function startMuseum(content, man) {
         return;
       }
       doorway = id;
-      const text = ui.t('loading');
-      ui.hint(text);
+      // The room comes before everything else now, and the visitor sees how far it is.
+      const file = 'g/' + id + '.bin', size = bytes[file] || Z.z.bytes; let text = '', far = 0;
+      const tell = () => { if (text && $('hint').textContent !== text) return; far = Math.max(far, D.flow.get(file) / size || 0); const s = ARRIVING[S.lang].replace('#', content.zones[id].name?.[S.lang] || content.zones[id][S.lang]) + (far ? ` … ${Math.min(99, Math.floor(far * 100))} %` : ' …'); if (s !== text || $('hint').hidden) { ui.hint(s); text = $('hint').textContent; } };
+      const timer = setInterval(tell, 400); tell(); D.first(1);
       world.load(id, 0).then(() => {
         if (doorway === id && $('hint').textContent === text) ui.hint(null);
       }, () => {
         Z.retryAt = performance.now() + 4000;
         if (doorway === id && !ui.open && !busy) ui.hint(ui.t('gone'));
-      }).finally(() => { if (doorway === id) doorway = null; });
+      }).finally(() => { clearInterval(timer); D.first(Infinity); if (doorway === id) doorway = null; });
     };
     sound.places = content.places; sound.place(player.zone); world.setNight(0); player.onZone = z => { ui.zone(z, null); sound.room(z); }; player.onStep = (z, r) => sound.step(z, r); player.onPick = e => { if (e) act.open(e); }; player.onHover = (h, aim) => { view.classList.toggle('over', !!h); $('aim').style.background = aim && h ? 'var(--blue)' : ''; if (aim) return; h && player.hover ? ui.tip(h.e, (player.hover[0] + 1) / 2 * innerWidth, (1 - player.hover[1]) / 2 * innerHeight) : ui.tip(null); };
     requestAnimationFrame(loop); await frames(4); $('start').classList.add('live'); ui.loading(1); ui.enterState(true); world.feed.live = true; world.prime(() => entered).catch(console.warn); rest();

@@ -25,24 +25,25 @@ export class World {
   // A room is unpacked by the helper thread, built and sent to the graphics card in portions (feed.js), and shown once all of it is there.
   load(id, pri = 1) {
     const Z = this.zones[id];
-    if (Z.state) return Z.wait;
-    Z.state = 1;
+    if (Z.state) { if (Z.state === 1 && pri < Z.pri) { Z.pri = pri; D.promote(Z, pri); for (const t of Z.coming) t.fetch(pri); } return Z.wait; }
+    Z.state = 1; Z.pri = pri;
     const batches = this.man.batches.filter(b => b.z === id);
     const light = ['d.webp', 'e.webp', 'n.jpg'].map(f =>
       D.texture('l/' + id + '_' + f, { mips: false, pri }));
+    Z.coming = light;
     const made = [];
     return Z.wait = (async () => {
-      const shapes = await D.later(pri, () => D.shapes('g/' + id + '.bin', batches, false, Z.z.bytes));
+      const shapes = await D.later(pri, () => D.shapes('g/' + id + '.bin', batches, false, Z.z.bytes), Z);
       await Promise.all(light.map(t => t.ready));
       const missing = light.find(t => !t.loaded);
       if (missing) throw new Error('Missing light map ' + missing.name);
       Z.u.uLd.value = light[0];
       Z.u.uLe.value = light[1];
       Z.u.uLn.value = light[2];
-      await Promise.all(batches.map((b, i) => this.feed.add(pri, .4, () => {
+      await Promise.all(batches.map((b, i) => this.feed.add(Z.pri, .4, () => {
         if (Z.state === 1) made.push(this.batch(Z, b, shapes[i]));
       })));
-      await this.warm(made, pri);
+      await this.warm(made, Z.pri);
       Z.g.add(...made);
       Z.meshes.push(...made);
       this.count(made);

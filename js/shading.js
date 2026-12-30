@@ -83,7 +83,7 @@ ${AIR}
 uniform mat3 uRot;
 #endif
 #endif
-#ifdef TURF
+#if defined(TURF) || defined(ROAD)
 uniform mat3 uVi;
 #endif
 vec3 envAt(vec3 R, float rough) { vec3 d = R;
@@ -125,9 +125,13 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
   alb = pow(vCol, vec3(2.2));
 #endif
 #ifdef TURF
-  { // the lawn of a garden is the meadow of the valley (land.js), only mown: same grass, same place, no seam at the gate
-    vec2 v = (uVi * vec3(vW.xz, 1.)).xy; vec3 big = texture(uMap, v / 23.7).rgb, g = texture(uMap, v / 2.6).rgb; float n = texture(uMap, v / 7.3 + .37).g / .0785, n2 = big.g / .0785, dry = clamp(n * .35 + n2 * .5 - .45, 0., 1.);
-    alb = mix(vec3(.064, .112, .021), vec3(.118, .140, .036), dry) * (g / vec3(.0412, .0785, .0139)) * mix(.80, 1.12, clamp(n2 * .6, 0., 1.)) * TURF; vec2 b = (texture(uNrm, v / 2.6).rg * 2. - 1.) * mat2(uVi); N = normalize(Ng + vec3(b.x, 0., b.y) * .7 * smoothstep(45., 12., length(uEye - vW))); rough = 1.; }
+  { // the lawn of a garden is the meadow of the valley (land.js): same grass, same colour, same place, no seam at the gate
+    vec2 v = (uVi * vec3(vW.xz, 1.)).xy; vec3 big = texture(uMap, v / 23.7).rgb, g = texture(uMap, v / 2.6).rgb; float n = texture(uMap, v / 7.3 + .37).g / .0785, n2 = big.g / .0785, dry = clamp(n * .35 + n2 * .5 - .35, 0., 1.);
+    alb = mix(vec3(.070, .118, .022), vec3(.135, .150, .040), dry) * (g / vec3(.0412, .0785, .0139)) * mix(.75, 1.15, clamp(n2 * .6, 0., 1.)) * TURF; vec2 b = (texture(uNrm, v / 2.6).rg * 2. - 1.) * mat2(uVi); N = normalize(Ng + vec3(b.x, 0., b.y) * .7 * smoothstep(45., 12., length(uEye - vW))); rough = 1.; }
+#endif
+#ifdef ROAD
+  { // the gravel of the gardens is the gravel of the valley's ways (land.js): same stones, same place, same colour, no seam where they meet
+    vec2 v = (uVi * vec3(vW.xz, 1.)).xy; alb = texture(uMap, v / 1.7).rgb * vec3(1.15, 1.42, 1.72) * .97; vec2 b = (texture(uNrm, v / 1.7).rg * 2. - 1.) * mat2(uVi); N = normalize(Ng + vec3(b.x, 0., b.y) * .75 * smoothstep(45., 15., length(uEye - vW))); rough = 1.; }
 #endif
 #ifdef LEAF
   { // clipped hedge: leaves laid on from its three sides, so that they never stretch
@@ -166,7 +170,7 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
   { vec2 q = vW.xz * 1.7; float t = uTime * .55; vec2 w = vec2(noise(vec3(q * 1.3, t)) - .5, noise(vec3(q * 1.3 + 9., t)) - .5) * .06 + vec2(noise(vec3(q * 4.1, t * 1.7)) - .5, noise(vec3(q * 4.1 + 5., t * 1.7)) - .5) * .035; N = normalize(vec3(w.x, 1., w.y)); alb = vec3(.012, .022, .020); rough = .07; }
 #endif
   float nv = clamp(dot(N, V), 1e-3, 1.); vec3 F0 = mix(vec3(.04), alb, metal); float sheen = 1.;
-#if defined(TURF) || defined(DULL) || defined(BOULDER)
+#if defined(TURF) || defined(ROAD) || defined(DULL) || defined(BOULDER)
   sheen = .10; // grass, earth and rough stone break the light up; they do not mirror the sky
 #elif defined(LEAF)
   sheen = .22;
@@ -218,7 +222,7 @@ void main() { if (vW.y < uClipY) discard; { vec2 s = gl_FragCoord.xy / uRes * 2.
 #endif
 }`;
 // what grows or lies about in a garden has its own surface; kinds as the shader knows them
-export const grown = (m, open, planar) => m === 'hedge' ? { LEAF: 1 } : !open ? {} : m === 'grass' ? { TURF: '1.' } : m === 'moss' ? { TURF: 'vec3(.70, .80, .85)' } : m === 'granite' && !planar ? { BOULDER: 1 } : /^(leafgrass|soil|gravel|earth|pebble)/.test(m) ? { DULL: 1 } : {};
+export const grown = (m, open, planar) => m === 'hedge' ? { LEAF: 1 } : !open ? {} : m === 'grass' ? { TURF: '1.' } : m === 'moss' ? { TURF: 'vec3(.70, .80, .85)' } : m === 'gravel' ? { ROAD: 1 } : m === 'granite' && !planar ? { BOULDER: 1 } : /^(leafgrass|soil|gravel|earth|pebble)/.test(m) ? { DULL: 1 } : {};
 const U0 = () => ({ uMap: { value: WHITE }, uNrm: { value: FLAT }, uTint: { value: new T.Vector3(1, 1, 1) }, uM: { value: new T.Vector4(.8, 0, 1, 0) }, uGrey: { value: 0 }, uGlow: { value: 0 }, uQo: { value: new T.Vector3() }, uQs: { value: new T.Vector3(1, 1, 1) }, uUV: { value: new T.Vector4(0, 0, 1, 1) }, uR: { value: new T.Vector2(1, 1) }, uNs: { value: 1 }, uRot: { value: new T.Matrix3() } });
 const dbg = +new URLSearchParams(globalThis.location?.search).get('dbg'); export function make(defines, own, zone) { defines = Object.fromEntries(Object.entries(defines).sort()); /* same set, same program */ if (dbg) defines.DEBUG = dbg; const u = { ...U0(), ...zone.u, ...own }; /* own last: vertex-lit things carry their own light range */ for (const k in G) u[k] = G[k]; return new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERT, fragmentShader: FRAG, defines, uniforms: u }); }
 export const zoneUniforms = (z, id) => { const [x0, z0, x1, z1] = z.rect, open = z.open; const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, y = Math.min(2.6, z.h * .42); return { uLd: { value: LIT }, uLe: { value: BLACK }, uLn: { value: UP }, uR: { value: new T.Vector2(z.lm.rd, z.lm.re) }, uEnv: { value: blackCube }, uEnvE: { value: 1 }, uEnvMip: { value: 6 }, uBoxA: { value: new T.Vector3(x0, 0, z0) }, uBoxB: { value: new T.Vector3(x1, z.h, z1) }, uBoxC: { value: new T.Vector3(cx, y, cz) }, uG: { value: 1 }, uRect: { value: new T.Vector4(-9, -9, 9, 9) } }; };
